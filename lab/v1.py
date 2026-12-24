@@ -2,6 +2,7 @@ import os
 
 
 def solve(n, rows):
+    # Put the most constrained points at the high end of the integer.
     score = [0] * n
     for row in rows:
         weight = len(row) + 2
@@ -14,6 +15,7 @@ def solve(n, rows):
     for i, x in enumerate(sorted(range(n), key=score.__getitem__, reverse=True)):
         rank[x] = i + 1
         bits[x] = 1 << i
+
     choices = [[] for _ in range(n + 1)]
     full = (1 << n) - 1
     apart = [full] * (n + 1)
@@ -27,6 +29,10 @@ def solve(n, rows):
     limit = 2
     while capacity[limit] < n:
         limit += 1
+
+    # Each row of size s > floor gets s - floor groups, one bit each.
+    # A covered point can kill only one group of any given row.
+    # Thus that row's gain is at most floor plus its still live groups.
     floor = max(1, len(rows[limit - 1]) - 1)
     hits = [0] * n
     fresh = 0
@@ -43,6 +49,8 @@ def solve(n, rows):
                 hits[x] |= (fresh + 1) << (j % step)
         fresh = ((fresh + 1) << step) - 1
 
+    # At pivot i, all higher points have already been covered. Project
+    # choices onto this prefix, keeping their full group transitions.
     masks = [{} for _ in range(n + 1)]
     prefixes = [(1 << i) - 1 for i in range(n + 1)]
     for row in rows:
@@ -57,11 +65,13 @@ def solve(n, rows):
             masks[i][exclude & prefixes[i]] = allow
             apart[i] &= exclude
 
+    # Smaller complements come first. Drop choices leaving a superset
+    # of the points left by another choice at the same pivot.
     tagged = [None]
     for i in range(1, n + 1):
         keep = choices[i]
         table = masks[i]
-        for mask in sorted(table, key=int.bit_count):
+        for mask in sorted(sorted(table), key=int.bit_count):
             for better in keep:
                 if mask & better == better:
                     break
@@ -69,10 +79,13 @@ def solve(n, rows):
                 keep.append(mask)
         tagged.append([(mask, table[mask]) for mask in keep])
 
+    packing = width > floor + 1 or width < 4
+
     def walk(left, depth, live):
         pivot = left.bit_length()
         probe = left & apart[pivot]
         if depth == 2:
+            # Three mutually incompatible points rule out a pair.
             if probe & apart[probe.bit_length()]:
                 return False
             for exclude in choices[pivot]:
@@ -84,14 +97,17 @@ def solve(n, rows):
                             if not rest & other:
                                 return True
             return False
-        probe &= apart[probe.bit_length()]
+
         depth -= 1
-        bound = depth
-        while probe:
-            bound -= 1
-            if not bound:
-                return False
+        if packing or depth == 2:
+            # Greedily collect points that need distinct rows.
             probe &= apart[probe.bit_length()]
+            bound = depth
+            while probe:
+                bound -= 1
+                if not bound:
+                    return False
+                probe &= apart[probe.bit_length()]
         cap = capacity[depth]
         reduced = floor * depth
         for exclude, allow in tagged[pivot]:
@@ -103,6 +119,8 @@ def solve(n, rows):
                     return True
         return False
 
+    # A shorter cover has already been ruled out, so a nonfinal
+    # branch never finishes early, even when projected masks coincide.
     while not walk(full, limit, fresh):
         limit += 1
     return limit

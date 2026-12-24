@@ -2,46 +2,51 @@ import os
 
 
 def solve(n, rows):
+    rows.sort(key=len, reverse=True)
+    width = len(rows[0])
+    if width == n:
+        return 1
     score = [0] * n
+    capacity = [0]
     for row in rows:
-        weight = len(row) + 2
+        size = len(row)
+        capacity.append(capacity[-1] + size)
+        weight = size + 2
         for x in row:
             score[x] += weight
     if 0 in score:
         return -1
+    limit = 2
+    while capacity[limit] < n:
+        limit += 1
     rank = [0] * n
     bits = [0] * n
     for i, x in enumerate(sorted(range(n), key=score.__getitem__, reverse=True)):
         rank[x] = i + 1
         bits[x] = 1 << i
-    choices = [[] for _ in range(n + 1)]
+
     full = (1 << n) - 1
     apart = [full] * (n + 1)
-    capacity = [0]
-    rows.sort(key=len, reverse=True)
-    width = len(rows[0])
-    if width == n:
-        return 1
-    for row in rows:
-        capacity.append(capacity[-1] + len(row))
-    limit = 2
-    while capacity[limit] < n:
-        limit += 1
+
     floor = max(1, len(rows[limit - 1]) - 1)
     hits = [0] * n
     fresh = 0
-    for row in rows:
-        step = len(row) - floor
-        if step <= 0:
-            break
-        if step == 1:
+    for cut in (floor, floor - 1):
+        for row in rows:
+            step = len(row) - cut
+            if step <= 0:
+                break
             bit = fresh + 1
-            for x in row:
-                hits[x] |= bit
-        else:
-            for j, x in enumerate(row):
-                hits[x] |= (fresh + 1) << (j % step)
-        fresh = ((fresh + 1) << step) - 1
+            if step == 1:
+                for x in row:
+                    hits[x] |= bit
+            else:
+                for j, x in enumerate(row):
+                    hits[x] |= bit << (j % step)
+            fresh = (bit << step) - 1
+        if cut == floor:
+            first = fresh
+    second = first ^ fresh
 
     masks = [{} for _ in range(n + 1)]
     prefixes = [(1 << i) - 1 for i in range(n + 1)]
@@ -57,16 +62,17 @@ def solve(n, rows):
             masks[i][exclude & prefixes[i]] = allow
             apart[i] &= exclude
 
+    choices = [None]
     tagged = [None]
-    for i in range(1, n + 1):
-        keep = choices[i]
-        table = masks[i]
+    for table in masks[1:]:
+        keep = []
         for mask in sorted(sorted(table), key=int.bit_count):
             for better in keep:
                 if mask & better == better:
                     break
             else:
                 keep.append(mask)
+        choices.append(keep)
         tagged.append([(mask, table[mask]) for mask in keep])
 
     packing = width > floor + 1 or width < 4
@@ -102,7 +108,9 @@ def solve(n, rows):
             count = rest.bit_count()
             if count <= cap:
                 possible = live & allow
-                if count <= reduced + possible.bit_count() and walk(rest, depth, possible):
+                if (count <= reduced + (possible & first).bit_count()
+                        and count <= reduced - depth + (possible & second).bit_count()
+                        and walk(rest, depth, possible)):
                     return True
         return False
 

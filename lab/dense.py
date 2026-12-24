@@ -2,32 +2,35 @@ import os
 
 
 def solve(n, rows):
+    rows.sort(key=len, reverse=True)
+    width = len(rows[0])
+    if width == n:
+        return 1
     score = [0] * n
+    capacity = [0]
     for row in rows:
-        weight = len(row) + 2
+        size = len(row)
+        capacity.append(capacity[-1] + size)
+        weight = size + 2
         for x in row:
             score[x] += weight
     if 0 in score:
         return -1
+    limit = 2
+    while capacity[limit] < n:
+        limit += 1
     rank = [0] * n
     bits = [0] * n
     for i, x in enumerate(sorted(range(n), key=score.__getitem__, reverse=True)):
         rank[x] = i + 1
         bits[x] = 1 << i
-    choices = [[] for _ in range(n + 1)]
+
     full = (1 << n) - 1
     apart = [full] * (n + 1)
-    capacity = [0]
-    rows.sort(key=len, reverse=True)
-    width = len(rows[0])
-    if width == n:
-        return 1
-    for row in rows:
-        capacity.append(capacity[-1] + len(row))
-    limit = 2
-    while capacity[limit] < n:
-        limit += 1
+
     floor = max(1, len(rows[limit - 1]) - 1)
+    if width > floor + 1 and capacity[-1] >= 6 * n:
+        floor = max(1, floor - 1)
     hits = [0] * n
     fresh = 0
     for row in rows:
@@ -57,17 +60,20 @@ def solve(n, rows):
             masks[i][exclude & prefixes[i]] = allow
             apart[i] &= exclude
 
+    choices = [None]
     tagged = [None]
-    for i in range(1, n + 1):
-        keep = choices[i]
-        table = masks[i]
+    for table in masks[1:]:
+        keep = []
         for mask in sorted(sorted(table), key=int.bit_count):
             for better in keep:
                 if mask & better == better:
                     break
             else:
                 keep.append(mask)
+        choices.append(keep)
         tagged.append([(mask, table[mask]) for mask in keep])
+
+    packing = width > floor + 1 or width < 4
 
     def walk(left, depth, live):
         pivot = left.bit_length()
@@ -75,23 +81,25 @@ def solve(n, rows):
         if depth == 2:
             if probe & apart[probe.bit_length()]:
                 return False
+            spare = width if live else floor
             for exclude in choices[pivot]:
                 rest = left & exclude
-                if rest.bit_count() <= width:
+                if rest.bit_count() <= spare:
                     i = rest.bit_length()
                     if not rest & apart[i]:
                         for other in choices[i]:
                             if not rest & other:
                                 return True
             return False
-        probe &= apart[probe.bit_length()]
         depth -= 1
-        bound = depth
-        while probe:
-            bound -= 1
-            if not bound:
-                return False
+        if packing or depth == 2:
             probe &= apart[probe.bit_length()]
+            bound = depth
+            while probe:
+                bound -= 1
+                if not bound:
+                    return False
+                probe &= apart[probe.bit_length()]
         cap = capacity[depth]
         reduced = floor * depth
         for exclude, allow in tagged[pivot]:

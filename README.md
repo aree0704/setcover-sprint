@@ -5,31 +5,31 @@
 
 ## Method
 
-Each subset is a row. The solver keeps two integers during iterative deepening. One tracks uncovered points. The other tracks groups of points that still allow a row to make a large contribution.
+Each subset is a row. The solver tries increasing numbers of rows, starting at the first depth where the largest row sizes sum to at least the universe size. It tracks the uncovered points and the surviving groups of points in two integers.
 
-Points lying in few or small rows get the high bits. The highest uncovered bit selects the next point to cover. Every higher bit has already been removed, so each candidate row can be projected onto a fixed prefix. The solver discards duplicates and dominated projections once per pivot. It tries larger projections first, breaking ties in favor of constrained points.
+A point in few or small rows receives a high bit. The highest uncovered bit selects a pivot. All higher points have already been covered, so the solver projects every candidate onto the prefix ending at its pivot. It sorts and removes dominated projections only when it needs to branch there. The last row can be checked directly against the projection dictionary.
 
-For a trial budget of `d` rows, the sum of the largest `d` sizes bounds the number of points they can cover. A second bound reacts to overlap. Choose a threshold `b` one below the size of the last row needed by the initial size bound, with a minimum of one. Partition every row of size `s > b` into `s - b` groups. A group stays live until any of its points is covered. One precomputed AND per branch updates all groups at once.
+## Why the bounds are exact
 
-## Why the answer is exact
+An absent point makes the answer −1. Otherwise the union of all rows is a cover. Every completion must include a row covering the pivot. Replacing it with a row covering a superset of its remaining points costs no more. Projection and dominance therefore preserve an optimal branch.
 
-* An absent point makes the answer −1. Otherwise all rows together give a cover.
-* Every completion must cover the pivot. A row can be replaced by one covering a superset of its remaining points for the same cost. The projection therefore preserves an optimal branch.
-* If a row has lost `t` points, at most `t` of its groups have died. Its remaining gain is at most `b` plus its live group count. Groups belong to individual rows, so `d * b + total_live_groups` bounds the gain of any `d` distinct rows. Small rows already fit under `b`.
-* Whenever the solver collects mutually incompatible points, each requires a different row. Skipping this test in some branches affects time only.
-* The last two choices are enumerated directly. Depths below the current one have already been ruled out, so the search cannot finish early with a shorter cover. The first successful depth is the minimum.
+To account for overlap, choose a threshold `b` one below the size of the last row needed by the initial size bound, with a minimum of one. If the largest row is bigger than `b + 1` and there are at least six incidences per point on average, lower `b` by one, still keeping it positive. These choices affect speed only.
 
-## Measurements
+Partition each row of size `s > b` into `s - b` private groups. A group dies when any member is covered. If a row has lost `t` points, at most `t` of its groups have died. Its remaining gain is at most `b` plus its live group count. Small rows already fit under `b`. Since each group belongs to one row, any `d` distinct rows can cover at most `d * b + total_live_groups` new points. A single AND updates all groups. **Once no groups survive, no future row can gain more than `b` points.** The solver then skips group transitions entirely and checks that tighter limit even on the final row.
 
-Local Python 3.13.18, one pinned CPU, whole-process user plus system time minus the null interpreter run. The table gives milliseconds per batch with approximate 95% confidence intervals over 14 paired rounds after warmup.
+The solver also collects points that cannot share any row. Each needs a different row, giving another safe lower bound. The final pair is checked directly. All smaller depths have already been excluded, so finishing early inside an attempted depth is impossible. The first successful depth is the exact minimum.
 
-| Workload | First version | Final entry |
+## Local measurements
+
+Python 3.13.18 on one pinned CPU. Entries run in fresh processes with `-P -s`. Values are mean user plus system milliseconds per batch after subtracting the null process, with approximate 95% confidence intervals across paired rounds.
+
+| Workload | v1 | Revision 2 |
 |---|---:|---:|
-| Ten generated batches and practice | 299.93 ± 3.30 | 40.60 ± 0.52 |
-| Generated only | 310.52 ± 3.61 | 40.90 ± 0.53 |
-| Public practice | 194.05 ± 0.89 | 37.64 ± 0.59 |
+| Ten tuning batches | 41.194 ± 0.139 | 35.811 ± 0.094 |
+| Public practice in the same run | 38.175 ± 0.216 | 33.087 ± 0.202 |
+| Ten held-out batches | 39.815 ± 0.175 | 34.011 ± 0.147 |
 
-The paired saving was 259.33 ± 2.84 ms per batch. In a separate correctness run, wall time including startup was 58.84 ms on public large and at most 140.52 ms on the three generated stress batches. These local measurements cannot predict a leaderboard rank. [Experiment notes](NOTES.md) include the comparison table, sampling details and limitations.
+The tuning batches used 13.1% less net CPU, short of the 30% goal. Whole-process wall time including startup was 48.54 ms on public large and at most 128.08 ms on the three generated stress batches in a correctness run. These measurements give no guarantee on other machines or unseen inputs. [Experiment notes](NOTES.md) include the weighting experiments, node counts and timing methodology.
 
 ## Running
 
@@ -43,8 +43,11 @@ python3.13 tests/checker.py
 python3.13 tests/generate.py
 python3.13 tests/run_public.py --all
 python3.13 tests/exhaustive.py
-python3.13 tests/bench.py lab/first.py main.py 14
-python3.13 tests/bench.py lab/first.py main.py --holdout
+python3.13 tests/bench.py lab/v1.py main.py
+python3.13 tests/bench.py lab/v1.py main.py --holdout
+python3.13 tests/labels.py
+python3.13 tests/nodes.py lab/v1.py before
+python3.13 tests/nodes.py main.py after
 ```
 
 The four public examples are the contest's own files, so this repository holds no copy: put the kit's `examples` folder at `tests/examples` first. The public test writes to `out/` by default. Generation places reproducible local cases and independent answers under `.work/`. The benchmark needs Linux with `taskset` and `os.wait4`. Without a repeat count it estimates a one-minute run from the warmup. Set `BENCH_CPU` to choose an allowed CPU.
@@ -52,4 +55,3 @@ The four public examples are the contest's own files, so this repository holds n
 ## Licence
 
 [MIT](LICENSE)
-

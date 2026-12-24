@@ -1,77 +1,110 @@
-# Search experiments
+# Revision 2 measurements
 
-Each row comes from a paired run on the same ten mixed batches and the public practice batch. CPU columns show milliseconds per batch, net of a null process. The mixed difference subtracts the named parent on the ten mixed inputs only. A negative difference saves time. Intervals here measure run noise for the fixed inputs. Comparing absolute numbers across separate runs is less reliable than the paired differences. The warmup is excluded. Files are in lab/ under the names below.
+## Final comparison
 
-| Version | Compared with | All 11 | Mixed | Mixed difference ± 95% | Rounds | Decision and reason |
-|---|---|---:|---:|---:|---:|---|
-| first | — | 300.92 | 311.43 | — | 5 | Baseline, rare point DFS and width bound |
-| packing | first | 84.73 | 86.07 | −225.36 ± 8.11 | 5 | Keep sorted capacity and disjoint point packing |
-| memo | packing | 88.02 | 89.47 | +3.84 ± 2.20 | 4 | Drop, few useful repeated states for the dictionary cost |
-| weighted | packing | 69.81 | 71.10 | −14.50 ± 1.37 | 4 | Keep size weighted incidence to break ties, especially fixed counts |
-| tail | weighted | 71.80 | 73.09 | +2.20 ± 0.30 | 5 | Drop unrolled pairs without the packing test |
-| adaptive | weighted | 71.06 | 72.22 | +1.48 ± 1.20 | 5 | Drop early density switch, too many unpruned branches |
-| lean | weighted | 64.21 | 65.32 | −4.85 ± 1.06 | 6 | Keep byte lookup, point bits, no early success test, direct exit |
-| dominance | lean | 60.91 | 61.18 | −3.78 ± 0.22 | 5 | Keep prefix projection and domination despite slower practice |
-| squared | dominance | 61.45 | 61.49 | +0.43 ± 0.24 | 6 | Drop squared weights, worse ordering |
-| project | dominance | 65.00 | 65.42 | +3.93 ± 0.49 | 5 | Drop deduplication alone, dominated branches cost more than filtering |
-| inline | dominance | 59.84 | 60.07 | −1.39 ± 0.80 | 7 | Keep pair enumeration with packing intact |
-| pairs | inline | 59.96 | 60.18 | +0.34 ± 0.49 | 6 | Drop reversed pair search on incompatible points, inconclusive |
-| fresh | inline | 56.07 | 56.02 | −4.04 ± 0.55 | 5 | Keep mask of untouched uniform rows for a tighter bound |
-| near | fresh | 49.19 | 49.47 | −6.54 ± 0.54 | 6 | Extend full gain tracking to near uniform and one level deeper |
-| groups | near | 50.85 | 51.15 | +1.94 ± 0.15 | 6 | Drop initial excess partition, setup cost too high |
-| links | near | 47.13 | 47.76 | −1.67 ± 0.52 | 7 | Keep one transition per row, stable ties |
-| slack | links | 44.49 | 45.09 | −2.79 ± 0.63 | 6 | Keep excess partitions with cheaper setup, lower threshold and shared DFS |
-| lower | slack | 44.23 | 44.81 | −0.06 ± 0.44 | 7 | Drop threshold from estimated mean gain, within noise |
-| direct | slack | 43.68 | 44.24 | −0.60 ± 0.25 | 9 | Keep projected transition dictionaries |
-| shortcut | direct | 42.86 | 43.40 | −0.70 ± 0.15 | 8 | Keep first two packing steps outside loop |
-| priority | shortcut | 40.77 | 41.02 | −2.73 ± 0.27 | 6 | Keep rare point order within equal projected gains |
-| lex | priority | 44.15 | 44.12 | +2.99 ± 0.29 | 6 | Drop pure lexicographic order, loses larger gains |
-| lazy | priority | 40.53 | 40.76 | −0.37 ± 0.17 | 8 | Keep selective packing under new group bound |
-| last | lazy | 40.72 | 40.99 | +0.27 ± 0.28 | 5 | Drop final group count, no clear benefit |
-| slice | lazy | 41.00 | 41.27 | +0.42 ± 0.37 | 6 | Drop final bit sliced row intersection, setup and iteration cost |
-| forced | lazy | 41.08 | 41.38 | +0.48 ± 0.40 | 7 | Drop separate forced row preprocessing, few such rows |
+Local Python 3.13.18, CPU 0, fresh processes with -P -s. Each run used 51 paired rounds after a warmup. tests/bench.py pins with taskset, puts a null process between the two entries, alternates their order and checks each answer byte for byte. It measures child user and system CPU with wait4. The intervals use the standard error of paired round averages with a rounded Student multiplier. They measure repeatability on these fixed inputs, not variation across unseen instances.
 
-All experiments use iterative deepening. The differences come from the bounds, the search order, how states are represented and how the last two choices are solved. The last three failed to improve on lazy. The entry uses that version with explanatory comments.
-
-## Measurements and validation
-
-All timings were local using Python 3.13.18 with the entry flags -P -s and CPU 0. The kit describes a 3.13.17 release pin. The comparisons launch a fresh process for each program and batch, bracket a null process with the two programs in alternating order and collect user plus system CPU with wait4. Every timed answer is checked byte for byte. The harness uses a conservative rounded Student multiplier on the standard error across repeat means, and the difference is paired within repeats. Its intervals describe machine variation for fixed batches. They omit sampling uncertainty about unseen instances and the effect of comparing many variants.
-
-| Final paired run | First, ms | Final, ms | Saved, ms |
+| Batch set | v1 ms | main.py ms | Paired saving ms |
 |---|---:|---:|---:|
-| mix00…09 and practice, 14 rounds | 299.927 ± 3.304 | 40.602 ± 0.520 | 259.325 ± 2.844 |
-| mix00…09 only | 310.515 ± 3.609 | 40.898 ± 0.529 | 269.617 ± 3.155 |
-| practice only | 194.052 ± 0.885 | 37.642 ± 0.587 | 156.410 ± 0.904 |
-| mix10…19 and practice, 19 rounds | 201.488 ± 0.515 | 39.072 ± 0.154 | 162.415 ± 0.513 |
-| mix10…19 only | 202.130 ± 0.517 | 39.243 ± 0.172 | 162.887 ± 0.505 |
+| mix00…09 | 41.194 ± 0.139 | 35.811 ± 0.094 | 5.383 ± 0.089 |
+| Practice in first run | 38.175 ± 0.216 | 33.087 ± 0.202 | 5.088 ± 0.155 |
+| First ten plus practice | 40.919 ± 0.132 | 35.563 ± 0.092 | 5.356 ± 0.083 |
+| mix10…19 reserved from tuning | 39.815 ± 0.175 | 34.011 ± 0.147 | 5.805 ± 0.143 |
+| Second ten plus practice | 39.729 ± 0.271 | 33.971 ± 0.158 | 5.758 ± 0.199 |
 
-The first run took 62.53 s with a null cost of 12.465 ± 0.192 ms. The second took 61.27 s with a null cost of 12.334 ± 0.115 ms. The second set of mixed batches was reserved from tuning comparisons. The initial solver varied widely between these samples, giving speedups of 7.39× for the first combined workload and 5.15× for the second mixed sample alone.
+The two runs took 59.97 and 58.44 seconds. Null costs were 9.163 ± 0.049 and 9.182 ± 0.070 ms. Net CPU dropped 13.1% on the first ten and 14.6% on the second ten, below the requested 30%. Only 1.26% of recursive calls disappeared on the first ten. Most of the saving came from cheaper work within a call or during setup.
 
-### Where the time goes
+## Experiments
 
-SIGPROF samples from tests/profile_entry.py on the eleven tuning batches, excluding driver samples. In-process body times include profiler overhead. For profiling only, direct process exit is suppressed after the output is closed. Compile time is the mean of 1,000 separate compiles. Python had already imported os at startup under the contest flags. Its cached import took about 0.1 microseconds. The interpreter and ordinary shutdown are represented by the null process. The final entry also avoids normal shutdown, so these component timings do not sum to net process CPU.
+CPU is in ms per mixed batch, excluding interpreter control. Each comparison used mix00 through mix09 and also ran practice. Deltas subtract the named parent in the same alternating run. The intervals are approximate 95% intervals for repeated timings of fixed inputs. Pilot runs were short, so small differences across rows from separate runs should be treated cautiously. The final and holdout comparisons above are independent measurements.
 
-| Phase | First | Final |
-|---|---:|---:|
-| Compilation per launch, outside body | 0.41 ms | 0.85 ms |
-| Sampled body CPU per batch | 297.22 ms | 41.72 ms |
-| Parsing, file handling and dispatch | 0.86% | 7.10% |
-| Ranking, bound construction and reductions | 1.16% | 26.47% |
-| Search | 97.98% | 66.43% |
+| Experiment | Parent | CPU | Paired delta | Rounds | Decision |
+|---|---|---:|---:|---:|---|
+| blocks, 120 bits without groups | v1 | 64.04 | +19.70 ± 1.61 | 4 | Drop, uniform instances branch much more |
+| blocks, 120 with groups | v1 | 60.58 | +18.67 ± 0.34 | 4 | Group tracking helps but costs setup time |
+| blocks, 120 with groups, packing off | v1 | 64.17 | +23.10 ± 2.72 | 3 | Keep disjoint packing |
+| blocks, 60 with groups | v1 | 69.54 | +28.35 ± 0.98 | 4 | Drop, bad graph search order and loose bounds |
+| blocks, 240 with groups | v1 | 65.85 | +24.90 ± 0.66 | 4 | Drop, wider masks do not help |
+| Exact size set lookup in the last row | v1 | 41.59 | +0.51 ± 0.18 | 5 | Drop, only applies at exact capacity |
+| Cache complete input lines | v1 | 41.57 | +0.69 ± 0.51 | 5 | Drop, little repetition |
+| Fused score and capacity pass with greedy certificate | v1 | 41.10 | −0.05 ± 0.69 | 6 | Keep pass fusion in later experiments, drop greedy check |
+| dual, two simultaneous thresholds | v1 | 44.37 | +3.09 ± 0.27 | 5 | Drop, fewer nodes but extra setup and counts |
+| threshold, lower cutoff on uneven rows with empty-group test | v1 | 40.36 | −0.81 ± 0.23 | 14 | Refine, higher node count on fixed count |
+| Bound by largest projected last row | v1 | 42.29 | +0.81 ± 0.36 | 8 | Drop, added work per candidate |
+| Split sparse systems into connected components at root | threshold | 41.18 | +0.29 ± 0.34 | 6 | Drop, no measurable gain |
+| dense, lower cutoff only on dense uneven rows and general empty-group test | threshold | 39.24 | −1.39 ± 0.29 | 9 | Keep, avoids most of the fixed count regression |
+| demand, on-demand pivot reduction | dense | 37.54 | −1.60 ± 0.42 | 7 | Keep, avoid sorting unused pivots |
+| fusion, points and destroyed groups in one integer | demand | 40.90 | +3.44 ± 0.25 | 5 | Drop, extra shifts and wider operands |
+| empty, skip all group transitions once empty | demand | 36.56 | −0.91 ± 0.26 | 7 | Keep, irreversible state |
+| Recompute point scores after removing each pivot | empty | 40.05 | +3.74 ± 0.46 | 6 | Drop, 343,991 nodes but expensive setup |
+| flat, single split and mapped integers | empty | 36.11 | −0.37 ± 0.16 | 23 | Keep, simpler parsing |
+| Deferred transition table and raw last row scan | flat | 35.62 | −0.32 ± 0.16 | 8 | Keep, final search strategy |
+| Tighter final gain using live count | Final strategy | 35.78 | −0.07 ± 0.10 | 24 | Drop, within noise |
+| Reuse an incompatible point to prefilter both rows | Final strategy | 36.98 | +1.09 ± 0.14 | 12 | Drop, added branch cost |
 
-The first body had 1,635 samples and the final one had 1,832. In the final run the row parser alone took 109 samples and the projection and dominance loop including transition construction took 227. Reproduce with `python3.13 tests/profile_entry.py main.py 16 -v` or `python3.13 tests/profile_entry.py lab/first.py 2`. Use `python3.13 tests/breakdown.py main.py` for a per-instance view.
+The other of the last three unsuccessful experiments changed ordering by using powers of row size plus one. Squaring, cubing and taking the fifth power increased nodes to 382,154, 395,804 and 434,022 respectively. This was screened by node count alone. Tuning stopped there. The nine files in lab/ preserve the named milestones, including the exact v1 snapshot. Other exploratory variants were temporary.
 
-### Local model
+## Why the bit weights lost
 
-The independent oracle uses a static point order, a failed-state table, size sums and a greedy incompatible-point bound. Its recursive call count on public practice was 540,954. Seed 27182818 produced 56 batches of 50–63 instances with 502,641–558,851 calls each, averaging 513,937. Each has all seven families, impossible cases and cases selected to defeat greedy ties and a width-24 beam. The generator implements projective planes, Hamming neighborhoods, a Steiner triple system and boards for the figure family. Edge constructions follow the twelve descriptions and are independently shuffled. The public edge file also exercises the official versions. The generator approximates the maker probabilities, repair procedure and workload cutoffs. The reference's internal step measure and sealed cases are unavailable.
+The blocks experiment starts every point at one and gives each row a budget of at least its size. In two passes in constrained-point order, raise each point by the least unused budget among its incident rows, with a per-pass cap. Every point keeps a nonempty block, so the highest bit still identifies a pivot. Projection, dominance and group updates remove complete blocks. A row of weighted size s above the threshold has s minus the threshold groups of unit bits. Losing t bits can hit at most t groups of that row. The same proof as in the README applies.
 
-All 26 lab files and main.py passed all 163 public instances and 3,362 generated instances each. These consist of 3,117 mixed, 64 edge-batch, one singleton and 180 heavy instances. Each heavy batch required 1.83–2.04 million oracle calls. Whole-process wall times in the final validation run were 51.21 ms on practice, 58.84 ms on large, at most 65.50 ms across the 56 mixed batches and 116.60, 104.66 and 140.52 ms on the stress batches. The entry also matched a separate union DP on all 65,808 nonempty families of distinct subsets for one to four points. Reproduce the lab comparison with `python3.13 tests/run_public.py --all lab/*.py main.py`.
+The sum of the largest d weighted sizes bounds the total weight d rows can remove. With the largest weighted size W, dividing each point weight by W gives feasible fractional set cover dual prices. The experiment takes the stronger of the unweighted and weighted root lower bounds. For reproduction use `BITS=60 GROUPS_ON=1 python3.13 tests/nodes.py lab/blocks.py g60` and substitute 120 or 240. The default is 120 without groups. Set `PACK_ON=0` to disable greedy packing while keeping the final one-row compatibility check.
 
-The exact search remains exponential. No bound on wall time for every possible input follows from these tests. The local intervals do not model the official timing clock, hidden qualification trial, trimmed heat or playoff.
+| Target | Mean bits | Initial depth exact / 513 | Nodes | Fixed count | Graph |
+|---|---:|---:|---:|---:|---:|
+| v1 | 37.05 | 39 | 377,988 | 103,509 | 65,028 |
+| 60 with groups | 60.18 | 48 | 696,432 | 80,766 | 343,369 |
+| 120 with groups | 123.78 | 46 | 547,102 | 109,811 | 155,484 |
+| 240 with groups | 247.77 | 46 | 586,534 | 115,672 | 175,691 |
+| Final | 37.05 | 39 | 373,234 | 103,742 | 65,028 |
 
-### Further experiments
+The 60-bit setting improved the bound on some sparse inputs. Its nine extra exact starts were five partitions and four small instances. No fixed count or chance instance started at its optimum. At 120 bits without groups, the search took 781,808 calls. Nonuniform weighting weakened pruning on many equal-size rows, where the original unit weights already saturate every row constraint.
 
-1. Use several group thresholds at once and test whether extra pruning pays for additional integer operations.
-2. Derive disjoint point witnesses from the best remaining row gains to cut branches before constructing their children.
-3. Measure a residual component split when sparse instances disconnect after several choices.
+## Node distribution
+
+After tests/generate.py, run tests/labels.py to replay the fixed seed. It verifies input instances and oracle answers before writing maker names alongside the generated data. tests/nodes.py uses a call profiler outside the timed runs. Its CSV has a row per instance, trial depth and remaining depth with the maker, initial limit, answer, bit width and node count. Give a third argument of 56 to include every mixed batch. The default is the ten tuning batches. Impossible cases are recorded in the CSV and excluded from the 513 solvable cases below. A node is a call to walk, including the last pair test. A proof is the trial at optimum minus one, with zero nodes if already excluded by the initial bound.
+
+| Maker | Cases | v1 nodes | Final nodes | v1 proof | Final proof | v1 feasible | Final feasible |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| sizes | 157 | 136843 | 136843 | 81820 | 81820 | 52022 | 52022 |
+| fixed count | 111 | 103509 | 103742 | 71020 | 71740 | 26708 | 25252 |
+| neighborhoods | 86 | 65028 | 65028 | 37439 | 37439 | 27580 | 27580 |
+| chance | 70 | 44155 | 39168 | 34521 | 30209 | 7356 | 6717 |
+| hidden partition | 66 | 27968 | 27968 | 5415 | 5415 | 22378 | 22378 |
+| figures | 12 | 443 | 443 | 17 | 17 | 426 | 426 |
+| small | 11 | 42 | 42 | 8 | 8 | 30 | 30 |
+| Total | 513 | 377988 | 373234 | 230240 | 226648 | 136500 | 134405 |
+
+| Remaining rows | v1 proof | Final proof | v1 feasible | Final feasible |
+|---:|---:|---:|---:|---:|
+| 2 | 86973 | 80774 | 64221 | 62093 |
+| 3 | 63263 | 65718 | 34396 | 34429 |
+| 4 | 43616 | 43767 | 20883 | 20883 |
+| 5 | 22076 | 22077 | 10464 | 10464 |
+| 6 | 9144 | 9144 | 3901 | 3901 |
+| 7 | 3244 | 3244 | 1413 | 1413 |
+| 8 | 1188 | 1188 | 615 | 615 |
+| 9 | 441 | 441 | 285 | 285 |
+| 10 | 183 | 183 | 155 | 155 |
+| 11 | 64 | 64 | 90 | 90 |
+| 12 | 29 | 29 | 37 | 37 |
+| 13 | 14 | 14 | 22 | 22 |
+| 14 | 5 | 5 | 13 | 13 |
+| 15 | 0 | 0 | 5 | 5 |
+
+Earlier trials accounted for 11,248 and 12,181 calls respectively. Across all trials the two-row leaves fell from 152,884 to 144,268. The sizes maker still accounts for the most work. The two-threshold experiment cut its node count to 108,185 but lost time across the mixed batches. The final version keeps the cheaper bound and avoids group work after the last group dies.
+
+## Profiling and validation
+
+The final in-process profile used 12 rounds with tests/profile_entry.py. Of 1,193 body samples, 885 were in search (74.2%), 248 in setup and pivot reduction (20.8%) and 60 in input, dispatch and output (5.0%). Compilation averaged 0.90 ms against 0.85 ms for v1. v1 had about 26% setup and 7% I/O. Sampling suppresses direct exit and includes profiler overhead, so use the whole-process table for comparisons.
+
+Each retained file passed all four public examples (163 instances) and 3,362 independent generated answers, including 3,117 mixed instances, the 64-instance edge batch, the singleton and 180 stress instances. The entry also passed all 65,808 nonempty families on up to four points against union DP. Wall time in one unpinned validation run reached 48.54 ms on public large, 56.18 ms on the slowest of 56 mixed batches and 128.08 ms on the slowest stress batch. The three stress batches took 1.83–2.04 million oracle calls each compared with 540,954 for practice.
+
+The generator approximates the official maker mix and reference workload. The local interpreter differs slightly from the kit's documented 3.13.17 release pin. Hidden cases, grader timing, qualification and ranking remain unverified. Search is exponential in the worst case.
+
+## Possible follow-up experiments
+
+1. Evaluate point weights only after cheap search has identified an expensive residual instance.
+2. Use a second threshold only for a narrow range of remaining depths on uniform inputs.
+3. Compare exact tail tables shared across subproblems with the cost of indexing their reachable prefixes.
 
