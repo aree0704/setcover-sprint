@@ -19,12 +19,18 @@ solve = scope['solve']
 
 def observe(frame, event, arg):
     global trial, bits
-    if event == 'call' and frame.f_code.co_name == 'walk':
+    name = frame.f_code.co_name
+    if event == 'call' and name in ('walk', 'cover'):
         state = frame.f_locals
-        if frame.f_back.f_code.co_name != 'walk':
-            trial = state['depth']
-            bits = state['left'].bit_length()
-        calls[trial][state['depth']] += 1
+        depth = state['depth'] if name == 'walk' else state['slots']
+        if frame.f_back.f_code.co_name != name:
+            parent = frame.f_back
+            while parent.f_code.co_name != 'solve':
+                parent = parent.f_back
+            root = parent.f_locals
+            trial = root.get('limit', depth)
+            bits = root.get('full', state['left']).bit_length()
+        calls[trial][depth] += 1
 
 
 summary = defaultdict(Counter)
@@ -45,8 +51,19 @@ with output.open('w') as f:
             a = solve(n, rows)
             sys.setprofile(None)
             assert a == answers[i]
-            root = min(calls, default=a)
             maker = labels[i]
+            if n <= 16 or (n <= 24 and len(rows) <= 24):
+                root = min(calls, default=a)
+            else:
+                root = 0
+                total = 0
+                for width in sorted(map(len, rows), reverse=True):
+                    root += 1
+                    total += width
+                    if total >= n:
+                        break
+                if a < 0:
+                    root = a
             if not calls:
                 writer.writerow([name, i, maker, a, root, bits, a, 0, 0])
             for trial, depths in calls.items():

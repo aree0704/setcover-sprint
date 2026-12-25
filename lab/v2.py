@@ -19,6 +19,8 @@ def solve(n, rows):
     limit = 2
     while capacity[limit] < n:
         limit += 1
+
+    # Constrained points occupy the high bits, so bit_length gives the pivot.
     rank = [0] * n
     bits = [0] * n
     for i, x in enumerate(sorted(range(n), key=score.__getitem__, reverse=True)):
@@ -28,6 +30,10 @@ def solve(n, rows):
     full = (1 << n) - 1
     apart = [full] * (n + 1)
 
+    # A row of size s above the threshold gets s - floor private groups.
+    # Losing t points kills at most t groups of that row, so its gain is
+    # at most floor plus its live groups. A lower threshold helps dense
+    # instances with a spread of sizes. Both choices give valid bounds.
     floor = max(1, len(rows[limit - 1]) - 1)
     if width > floor + 1 and capacity[-1] >= 6 * n:
         floor = max(1, floor - 1)
@@ -46,6 +52,8 @@ def solve(n, rows):
                 hits[x] |= (fresh + 1) << (j % step)
         fresh = ((fresh + 1) << step) - 1
 
+    # No point above the pivot can still be uncovered. Store the projected
+    # complement and which groups survive selection of the original row.
     masks = [{} for _ in range(n + 1)]
     prefixes = [(1 << i) - 1 for i in range(n + 1)]
     for row in rows:
@@ -60,11 +68,12 @@ def solve(n, rows):
             masks[i][exclude & prefixes[i]] = allow
             apart[i] &= exclude
 
-    shift = fresh.bit_length()
-    tagged = [None] * (n+1)
-    choices = [None] * (n+1)
+    tagged = [None] * (n + 1)
+    choices = [None] * (n + 1)
 
     def build(i):
+        # Only reduce pivots reached by the search. A smaller complement
+        # covers more points. Within ties prefer covering the high bits.
         keep = []
         table = masks[i]
         for mask in sorted(sorted(table), key=int.bit_count):
@@ -74,33 +83,31 @@ def solve(n, rows):
             else:
                 keep.append(mask)
         choices[i] = keep
-        tagged[i] = [((mask << shift) | fresh, table[mask] ^ fresh) for mask in keep]
         return keep
 
     packing = width > floor + 1 or width < 4
-    caps = [d * floor + shift for d in range(len(rows)+1)]
 
-    def walk(left, depth):
-        pivot = left.bit_length() - shift
-        points = left >> shift
-        probe = points & apart[pivot]
+    def walk(left, depth, live):
+        pivot = left.bit_length()
+        probe = left & apart[pivot]
         if depth == 2:
+            # Three pairwise incompatible points rule out a pair.
             if probe & apart[probe.bit_length()]:
                 return False
-            spare = floor if left & fresh == fresh else width
+            spare = width if live else floor
             for exclude in choices[pivot] or build(pivot):
-                rest = points & exclude
+                rest = left & exclude
                 if rest.bit_count() <= spare:
                     i = rest.bit_length()
                     if not rest & apart[i]:
-                        for other in choices[i] or build(i):
+                        for other in masks[i]:
                             if not rest & other:
                                 return True
             return False
-        if not tagged[pivot]:
-            build(pivot)
+
         depth -= 1
         if packing or depth == 2:
+            # Every point in this greedy packing needs a different row.
             probe &= apart[probe.bit_length()]
             bound = depth
             while probe:
@@ -108,16 +115,35 @@ def solve(n, rows):
                 if not bound:
                     return False
                 probe &= apart[probe.bit_length()]
+
         cap = capacity[depth]
-        reduced = caps[depth]
-        for mask, killed in tagged[pivot]:
-            rest = (left & mask) | killed
-            if (rest.bit_count() <= reduced and (rest >> shift).bit_count() <= cap
-                    and walk(rest, depth)):
-                return True
+        reduced = floor * depth
+        if not live:
+            # Groups never return. No more group transitions are needed.
+            if reduced < cap:
+                cap = reduced
+            for exclude in choices[pivot] or build(pivot):
+                rest = left & exclude
+                if rest.bit_count() <= cap and walk(rest, depth, 0):
+                    return True
+        else:
+            options = tagged[pivot]
+            if not options:
+                table = masks[pivot]
+                options = [(mask, table[mask]) for mask in choices[pivot] or build(pivot)]
+                tagged[pivot] = options
+            for exclude, allow in options:
+                rest = left & exclude
+                count = rest.bit_count()
+                if count <= cap:
+                    possible = live & allow
+                    if count <= reduced + possible.bit_count() and walk(rest, depth, possible):
+                        return True
         return False
 
-    while not walk(full << shift, limit):
+    # All smaller depths have been excluded. No nonfinal choice can
+    # already have covered every point in a trial that reaches it.
+    while not walk(full, limit, fresh):
         limit += 1
     return limit
 
@@ -126,12 +152,19 @@ def main():
     folder = os.getenv('MAKEFUN_INPUT_DIR', '/input')
     output = os.getenv('MAKEFUN_OUTPUT_DIR', '/output')
     name, = os.listdir(folder)
-    lines = iter(open(folder + '/' + name, 'rb').read().splitlines())
+    numbers = {str(i).encode(): i for i in range(65)}
+    values = list(map(numbers.get, open(folder + '/' + name, 'rb').read().split()))
     answers = []
-    numbers = {str(i).encode(): i for i in range(41)}
-    for _ in range(int(next(lines))):
-        n, m = map(int, next(lines).split())
-        rows = [[numbers[x] for x in next(lines).split()[1:]] for _ in range(m)]
+    pos = 1
+    for _ in range(values[0]):
+        n = values[pos]
+        m = values[pos + 1]
+        pos += 2
+        rows = []
+        for _ in range(m):
+            end = pos + 1 + values[pos]
+            rows.append(values[pos + 1:end])
+            pos = end
         answers.append(str(solve(n, rows)))
     with open(output + '/' + name[:-2] + 'out', 'w') as f:
         f.write('\n'.join(answers) + '\n')

@@ -1,5 +1,11 @@
 import os
 
+LEVELS = int(os.getenv('OPEN_LEVELS', '2'))
+DENSITY = int(os.getenv('OPEN_DENSITY', '9'))
+SLACK = int(os.getenv('OPEN_SLACK', '5'))
+MINIMUM = int(os.getenv('OPEN_MIN', '5'))
+UNIQUE = int(os.getenv('OPEN_UNIQUE', '0'))
+
 
 def solve(n, rows):
     rows.sort(key=len, reverse=True)
@@ -24,7 +30,6 @@ def solve(n, rows):
     for i, x in enumerate(sorted(range(n), key=score.__getitem__, reverse=True)):
         rank[x] = i + 1
         bits[x] = 1 << i
-
     full = (1 << n) - 1
     apart = [full] * (n + 1)
 
@@ -60,8 +65,8 @@ def solve(n, rows):
             masks[i][exclude & prefixes[i]] = allow
             apart[i] &= exclude
 
-    tagged = [None] * (n+1)
-    choices = [None] * (n+1)
+    tagged = [None] * (n + 1)
+    choices = [None] * (n + 1)
 
     def build(i):
         keep = []
@@ -73,7 +78,6 @@ def solve(n, rows):
             else:
                 keep.append(mask)
         choices[i] = keep
-        tagged[i] = [(mask, table[mask]) for mask in keep]
         return keep
 
     packing = width > floor + 1 or width < 4
@@ -90,12 +94,11 @@ def solve(n, rows):
                 if rest.bit_count() <= spare:
                     i = rest.bit_length()
                     if not rest & apart[i]:
-                        for other in choices[i] or build(i):
+                        for other in masks[i]:
                             if not rest & other:
                                 return True
             return False
-        if not tagged[pivot]:
-            build(pivot)
+
         depth -= 1
         if packing or depth == 2:
             probe &= apart[probe.bit_length()]
@@ -105,17 +108,23 @@ def solve(n, rows):
                 if not bound:
                     return False
                 probe &= apart[probe.bit_length()]
+
         cap = capacity[depth]
         reduced = floor * depth
         if not live:
             if reduced < cap:
                 cap = reduced
-            for exclude in choices[pivot]:
+            for exclude in choices[pivot] or build(pivot):
                 rest = left & exclude
                 if rest.bit_count() <= cap and walk(rest, depth, 0):
                     return True
         else:
-            for exclude, allow in tagged[pivot]:
+            options = tagged[pivot]
+            if not options:
+                table = masks[pivot]
+                options = [(mask, table[mask]) for mask in choices[pivot] or build(pivot)]
+                tagged[pivot] = options
+            for exclude, allow in options:
                 rest = left & exclude
                 count = rest.bit_count()
                 if count <= cap:
@@ -124,9 +133,50 @@ def solve(n, rows):
                         return True
         return False
 
-    while not walk(full, limit, fresh):
+    def opened(depth):
+        layer = [(n, full, fresh)]
+        for _ in range(min(LEVELS, depth - 2)):
+            depth -= 1
+            cap = capacity[depth]
+            reduced = floor * depth
+            new = []
+            for _, left, live in layer:
+                pivot = left.bit_length()
+                if packing or depth == 2:
+                    probe = left & apart[pivot]
+                    bound = depth
+                    while probe:
+                        bound -= 1
+                        probe &= apart[probe.bit_length()]
+                        if not bound:
+                            break
+                    if probe:
+                        continue
+                table = masks[pivot]
+                for mask in choices[pivot] or build(pivot):
+                    rest = left & mask
+                    count = rest.bit_count()
+                    if count <= cap:
+                        possible = live & table[mask]
+                        if count <= reduced + possible.bit_count():
+                            new.append((count, rest, possible))
+            if UNIQUE:
+                layer = dict.fromkeys(new)
+            else:
+                layer = new
+        for _, rest, live in sorted(layer, key=lambda item: item[0]):
+            if walk(rest, depth, live):
+                return True
+        return False
+
+    while True:
+        if (LEVELS and capacity[-1] >= DENSITY * n and limit >= MINIMUM
+                and limit * width >= n + SLACK):
+            if opened(limit):
+                return limit
+        elif walk(full, limit, fresh):
+            return limit
         limit += 1
-    return limit
 
 
 def main():

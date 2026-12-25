@@ -1,16 +1,11 @@
 """Check every nonempty family of distinct subsets on up to four points."""
-import os
 from pathlib import Path
 import sys
-from run_public import ROOT, cases
+from run_public import ROOT
+from duplicates import load_solver
 
-folder, _ = next(cases())
-os.environ['MAKEFUN_INPUT_DIR'] = str(folder)
-os.environ['MAKEFUN_OUTPUT_DIR'] = str(ROOT / '.work')
-os._exit = lambda code: None
-entry = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'main.py'
-scope = {}
-exec(compile(entry.read_bytes(), str(entry), 'exec'), scope)
+files = [Path(p) for p in sys.argv[1:]] or [ROOT / 'main.py']
+solvers = [(path, load_solver(path)) for path in files]
 total = 0
 for n in range(1, 5):
     full = (1 << n) - 1
@@ -23,8 +18,9 @@ for n in range(1, 5):
                 instance.append(row)
                 for mask, d in list(costs.items()):
                     costs[mask | s] = min(costs.get(mask | s, n + 1), d + 1)
-        answer = scope['solve'](n, instance)
-        if costs.get(full, -1) != answer:
-            raise AssertionError((n, family, answer, costs))
+        for path, solve in solvers:
+            answer = solve(n, instance.copy())
+            if costs.get(full, -1) != answer:
+                raise AssertionError((path, n, family, answer, costs))
         total += 1
-print(total, 'families passed')
+print(total, 'families passed for each of', len(files), 'solvers')

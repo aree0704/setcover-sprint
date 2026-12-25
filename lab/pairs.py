@@ -19,17 +19,16 @@ def solve(n, rows):
     limit = 2
     while capacity[limit] < n:
         limit += 1
+
     rank = [0] * n
     bits = [0] * n
     for i, x in enumerate(sorted(range(n), key=score.__getitem__, reverse=True)):
         rank[x] = i + 1
         bits[x] = 1 << i
-
     full = (1 << n) - 1
     apart = [full] * (n + 1)
-
     floor = max(1, len(rows[limit - 1]) - 1)
-    if width > floor + 1:
+    if width > floor + 1 and capacity[-1] >= 6 * n:
         floor = max(1, floor - 1)
     hits = [0] * n
     fresh = 0
@@ -48,30 +47,36 @@ def solve(n, rows):
 
     masks = [{} for _ in range(n + 1)]
     prefixes = [(1 << i) - 1 for i in range(n + 1)]
-    for row in rows:
+    support = [0] * (n + 1)
+    for j, row in enumerate(rows):
         exclude = full
         touch = 0
         for x in row:
             exclude ^= bits[x]
             touch |= hits[x]
-        allow = fresh ^ touch
+        bit = 1 << j
+        entry = fresh ^ touch, bit
         for x in row:
             i = rank[x]
-            masks[i][exclude & prefixes[i]] = allow
+            masks[i][exclude & prefixes[i]] = entry
+            support[i] |= bit
             apart[i] &= exclude
 
-    choices = [None]
-    tagged = [None]
-    for table in masks[1:]:
+    tagged = [None] * (n + 1)
+    choices = [None] * (n + 1)
+
+    def build(i):
         keep = []
+        table = masks[i]
         for mask in sorted(sorted(table), key=int.bit_count):
             for better in keep:
                 if mask & better == better:
                     break
             else:
                 keep.append(mask)
-        choices.append(keep)
-        tagged.append([(mask, table[mask]) for mask in keep])
+        tagged[i] = [(mask, table[mask][0]) for mask in keep]
+        choices[i] = keep
+        return keep
 
     packing = width > floor + 1 or width < 4
 
@@ -81,18 +86,29 @@ def solve(n, rows):
         if depth == 2:
             if probe & apart[probe.bit_length()]:
                 return False
-            # If a point cannot share a row with the pivot, every
-            # pivot choice must leave that point to the second row.
-            if probe and not live:
-                spare = floor
-            else:
-                spare = width
-            for exclude in choices[pivot]:
+            spare = width if live else floor
+            if not probe:
+                available = ~support[pivot]
+                table = masks[pivot]
+                for exclude in choices[pivot] or build(pivot):
+                    rest = left & exclude
+                    if rest.bit_count() <= spare:
+                        i = rest.bit_length()
+                        matches = available & support[i]
+                        while matches:
+                            rest &= prefixes[i - 1]
+                            if not rest:
+                                return True
+                            i = rest.bit_length()
+                            matches &= support[i]
+                    available |= table[exclude][1]
+                return False
+            for exclude in choices[pivot] or build(pivot):
                 rest = left & exclude
                 if rest.bit_count() <= spare:
                     i = rest.bit_length()
                     if not rest & apart[i]:
-                        for other in choices[i]:
+                        for other in masks[i]:
                             if not rest & other:
                                 return True
             return False
@@ -107,13 +123,23 @@ def solve(n, rows):
                 probe &= apart[probe.bit_length()]
         cap = capacity[depth]
         reduced = floor * depth
-        for exclude, allow in tagged[pivot]:
-            rest = left & exclude
-            count = rest.bit_count()
-            if count <= cap:
-                possible = live & allow
-                if count <= reduced + possible.bit_count() and walk(rest, depth, possible):
+        if not live:
+            if reduced < cap:
+                cap = reduced
+            for exclude in choices[pivot] or build(pivot):
+                rest = left & exclude
+                if rest.bit_count() <= cap and walk(rest, depth, 0):
                     return True
+        else:
+            if not tagged[pivot]:
+                build(pivot)
+            for exclude, allow in tagged[pivot]:
+                rest = left & exclude
+                count = rest.bit_count()
+                if count <= cap:
+                    possible = live & allow
+                    if count <= reduced + possible.bit_count() and walk(rest, depth, possible):
+                        return True
         return False
 
     while not walk(full, limit, fresh):
@@ -125,12 +151,19 @@ def main():
     folder = os.getenv('MAKEFUN_INPUT_DIR', '/input')
     output = os.getenv('MAKEFUN_OUTPUT_DIR', '/output')
     name, = os.listdir(folder)
-    lines = iter(open(folder + '/' + name, 'rb').read().splitlines())
+    numbers = {str(i).encode(): i for i in range(65)}
+    values = list(map(numbers.get, open(folder + '/' + name, 'rb').read().split()))
     answers = []
-    numbers = {str(i).encode(): i for i in range(41)}
-    for _ in range(int(next(lines))):
-        n, m = map(int, next(lines).split())
-        rows = [[numbers[x] for x in next(lines).split()[1:]] for _ in range(m)]
+    pos = 1
+    for _ in range(values[0]):
+        n = values[pos]
+        m = values[pos + 1]
+        pos += 2
+        rows = []
+        for _ in range(m):
+            end = pos + 1 + values[pos]
+            rows.append(values[pos + 1:end])
+            pos = end
         answers.append(str(solve(n, rows)))
     with open(output + '/' + name[:-2] + 'out', 'w') as f:
         f.write('\n'.join(answers) + '\n')
