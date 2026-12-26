@@ -1,5 +1,7 @@
 import os
 
+BIT = [1 << i for i in range(40)]
+
 
 def solve(n, rows):
     full = (1 << n) - 1
@@ -7,26 +9,29 @@ def solve(n, rows):
     width = len(rows[0])
     if width == n:
         return 1
-    if n <= 16 or n <= 24 and len(rows) <= 24:
-        options = [[] for _ in range(n + 1)]
+
+    # Small systems need only a width bound and a cache of failed budgets.
+    if n <= 16 or (n <= 24 and len(rows) <= 24):
+        options = [[] for _ in range(n)]
         for row in rows:
             mask = full
             for x in row:
-                mask ^= 1 << x
+                mask ^= BIT[x]
             for x in row:
-                options[x + 1].append(mask)
-        if not all(options[1:]):
+                options[x].append(mask)
+        if not all(options):
             return -1
         failed = {}
 
         def cover(left, slots):
-            cap = width * (slots - 1)
-            for mask in options[left.bit_length()]:
+            slots -= 1
+            cap = width * slots
+            for mask in options[left.bit_length() - 1]:
                 rest = left & mask
-                if not rest or (rest.bit_count() <= cap and failed.get(rest, 0) < slots - 1
-                                and cover(rest, slots - 1)):
+                if not rest or (rest.bit_count() <= cap and failed.get(rest, 0) < slots
+                                and cover(rest, slots)):
                     return True
-            failed[left] = slots
+            failed[left] = slots + 1
             return False
 
         size = (n + width - 1) // width
@@ -34,67 +39,116 @@ def solve(n, rows):
             size += 1
         return size
 
+    sizes = list(map(len, rows))
     score = [0] * n
-    capacity = [0]
     for row in rows:
         weight = len(row) + 2
-        capacity.append(capacity[-1] + len(row))
         for x in row:
             score[x] += weight
     if 0 in score:
         return -1
+    points = sorted(range(n), key=score.__getitem__, reverse=True)
+
+    costs = [1] * n
+    spread = width - sizes[-1]
+    # Five bins fitted on seed 690017. The two dense bins agree.
+    save_forced = spread < 3 or sum(sizes) < 6*n
+    if width >= 6 and spread >= 3:
+        ceiling = width + 2 - save_forced
+        through = [[] for _ in points]
+        for j, row in enumerate(rows):
+            for x in row:
+                through[x].append(j)
+        for _ in range(2):
+            for x in reversed(points):
+                for j in through[x]:
+                    if sizes[j] >= ceiling:
+                        break
+                else:
+                    costs[x] += 1
+                    for j in through[x]:
+                        sizes[j] += 1
+
+    # A point occupies one block. From here n counts units of weight.
+    rank = [0] * n
+    codes = [0] * n
+    n = 0
+    for x in points:
+        c = costs[x]
+        codes[x] = ((1 << c) - 1) << n
+        n += c
+        rank[x] = n
+    full = (1 << n) - 1
+    capacity = [0]
+    for s in sorted(sizes, reverse=True):
+        capacity.append(capacity[-1] + s)
+    width = capacity[1]
     limit = 2
     while capacity[limit] < n:
         limit += 1
-    rank = [0] * n
-    bits = [0] * n
-    for i, x in enumerate(sorted(range(n), key=score.__getitem__, reverse=True)):
-        rank[x] = i + 1
-        bits[x] = 1 << i
-    apart = [full] * (n + 1)
+    lower = width >= 6 and width - len(rows[-1]) >= 3
+    floor = max(1, capacity[limit] - capacity[limit-1] - 1 - lower)
 
-    floor = max(1, len(rows[limit - 1]) - 1)
-    if width - len(rows[-1]) >= 3 and capacity[-1] >= 9 * n:
-        floor = max(1, floor - 1)
-    hits = [0] * n
-    bit = 1
-    for row in rows:
-        step = len(row) - floor
+    # Append group marks above the point blocks. Losing c units can
+    # destroy at most c private groups of any one row.
+    bit = 1 << n
+    for size, row in zip(sizes, rows):
+        step = size - floor
         if step <= 0:
-            break
+            continue
         if step == 1:
             for x in row:
-                hits[x] |= bit
+                codes[x] |= bit
+        elif step == 2:
+            shift = 0
+            for x in row:
+                if costs[x] > 1:
+                    codes[x] |= 3 * bit
+                else:
+                    codes[x] |= bit << shift
+                    shift ^= 1
         else:
-            for j, x in enumerate(row):
-                hits[x] |= bit << (j % step)
+            offset = 0
+            for x in row:
+                for j in range(costs[x]):
+                    codes[x] |= bit << (offset % step)
+                    offset += 1
         bit <<= step
-    fresh = bit - 1
+    fresh = (bit >> n) - 1
 
+    apart = [full] * (n + 1)
     masks = [{} for _ in range(n + 1)]
     prefixes = [(1 << i) - 1 for i in range(n + 1)]
     owner = [None]
-    for row in rows:
-        exclude = full
-        touch = 0
+    for size, row in zip(sizes, rows):
+        combined = 0
         for x in row:
-            exclude ^= bits[x]
-            touch |= hits[x]
-        allow = fresh ^ touch
-        if len(row) > floor:
-            owner.extend([(exclude, allow)] * (len(row)-floor))
+            combined |= codes[x]
+        exclude = full ^ (combined & full)
+        allow = fresh ^ (combined >> n)
+        if size > floor:
+            owner.extend([(exclude, allow)] * (size - floor))
         for x in row:
             i = rank[x]
-            masks[i][exclude & prefixes[i]] = allow
-            apart[i] &= exclude
+            part = exclude & prefixes[i]
+            masks[i][part] = allow
+            apart[i] &= part
 
     def finish(rest, depth, live):
+        nonlocal best, saved
         while live:
+            if save_forced and depth == 2 and rest.bit_count() < best:
+                best = rest.bit_count()
+                saved = (best, rest, live)
             remove, allow = owner[live.bit_length()]
             rest &= remove
             live &= allow
             depth -= 1
-            if rest.bit_count() > depth*floor + live.bit_count():
+            count = rest.bit_count()
+            if count > depth * floor + live.bit_count():
+                if save_forced and depth == 2 and count < best:
+                    best = count
+                    saved = (count, rest, live)
                 return False
             if depth == 1:
                 for other in masks[rest.bit_length()]:
@@ -103,13 +157,11 @@ def solve(n, rows):
                 return False
         return walk(rest, depth, 0)
 
-    tagged = [None] * (n + 1)
     choices = [None] * (n + 1)
 
     def build(i):
-        ordered = sorted(masks[i])
-        ordered.sort(key=int.bit_count)
-        if i >= 24 and width >= 13:
+        ordered = sorted(masks[i], key=int.bit_count)
+        if (not spread and i >= 16) or (i >= 24 and width >= 13):
             choices[i] = ordered
             return ordered
         keep = []
@@ -122,23 +174,21 @@ def solve(n, rows):
         choices[i] = keep
         return keep
 
-    packing = width > floor + 1 or width < 4
-
     def walk(left, depth, live):
-        nonlocal low, proposed
+        nonlocal best, saved
         pivot = left.bit_length()
         probe = left & apart[pivot]
         if depth == 2:
+            size = left.bit_count()
+            if size < best:
+                best = size
+                saved = (size, left, live)
             if probe & apart[probe.bit_length()]:
                 return False
             spare = width if live else floor
             for exclude in choices[pivot] or build(pivot):
                 rest = left & exclude
-                count = rest.bit_count()
-                if count < low:
-                    low = count
-                    proposed = prefix
-                if count <= spare:
+                if rest.bit_count() <= spare:
                     i = rest.bit_length()
                     if not rest & apart[i]:
                         for other in masks[i]:
@@ -147,14 +197,10 @@ def solve(n, rows):
             return False
 
         depth -= 1
-        if packing or depth == 2:
+        if depth == 2:
             probe &= apart[probe.bit_length()]
-            bound = depth
-            while probe:
-                bound -= 1
-                if not bound:
-                    return False
-                probe &= apart[probe.bit_length()]
+            if probe & apart[probe.bit_length()]:
+                return False
 
         cap = capacity[depth]
         reduced = floor * depth
@@ -166,16 +212,12 @@ def solve(n, rows):
                 if rest.bit_count() <= cap and walk(rest, depth, 0):
                     return True
         else:
-            options = tagged[pivot]
-            if not options:
-                table = masks[pivot]
-                options = [(mask, table[mask]) for mask in choices[pivot] or build(pivot)]
-                tagged[pivot] = options
-            for exclude, allow in options:
+            table = masks[pivot]
+            for exclude in choices[pivot] or build(pivot):
                 rest = left & exclude
                 count = rest.bit_count()
                 if count <= cap:
-                    possible = live & allow
+                    possible = live & table[exclude]
                     bound = reduced + possible.bit_count()
                     if count < bound:
                         if walk(rest, depth, possible):
@@ -185,22 +227,24 @@ def solve(n, rows):
                             return True
         return False
 
-    order = width - len(rows[-1]) >= 2 and capacity[-1] >= 9 * n
-    low = 0
-    hint = None
-    while (limit < 5 or capacity[-1] < 6 * n or n < 30
-           or (order and limit * width < n + 5)):
+    saved = None
+    best = 0
+    while limit < 5 or n < 30 or (width <= 7 and n < 36):
         if walk(full, limit, fresh):
             return limit
         limit += 1
+    deferred = []
     while True:
         depth = limit - 2
-        low = 0 if order else n + 1
-        proposed = None
-        prefix = hint
-        if hint and walk(hint[0], depth, hint[1]):
-            return limit
+        best = 0
+        # Last trial spent limit - 3 rows reaching each saved state.
+        for _, rest, extra in sorted(deferred)[:16]:
+            if walk(rest, 3, extra):
+                return limit
+        deferred = []
         pending = []
+        cap = capacity[depth]
+        base = depth * floor
         for a in choices[n] or build(n):
             i = a.bit_length()
             live = masks[n][a]
@@ -208,22 +252,18 @@ def solve(n, rows):
             for b in choices[i] or build(i):
                 rest = a & b
                 count = rest.bit_count()
-                if count <= capacity[depth]:
+                if count <= cap:
                     extra = live & table[b]
                     bonus = extra.bit_count()
-                    if count <= depth * floor + bonus:
-                        if order:
-                            pending.append((count, -bonus, rest, extra))
-                        else:
-                            prefix = (rest, extra)
-                            if count < low:
-                                low, proposed = count, prefix
-                            if prefix != hint and walk(rest, depth, extra):
-                                return limit
+                    if count <= base + bonus:
+                        # Rounded two-feature ranking from training seed 690017.
+                        pending.append((4*count - bonus, -bonus, rest, extra))
         for _, _, rest, extra in sorted(pending):
+            best = n + 1
             if walk(rest, depth, extra):
                 return limit
-        hint = proposed
+            if best <= n:
+                deferred.append(saved)
         limit += 1
 
 

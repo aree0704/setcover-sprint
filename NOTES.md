@@ -1,221 +1,184 @@
-# Revision 5 experiments
+# Revision 6 experiments
 
-## Scope and protocol
+## Origin and protocol
 
-The baseline is the unchanged submitted revision 4 file in `lab/v4.py`. The titles “Largest Weights First”, “Dual-Weighted Bit Blocks”, “Weights as Bit Blocks” and “Exact minimum set cover: learned root order, direct last three picks” were supplied in the task. They suggested hypotheses B, C and D below. We did not inspect the board or any entry. The sparse two-pass raising rule and retrying failed starts with three more rows came from the supplied description of our sister program.
+The entrant supplied descriptions in words of the weight ceiling, packed gain counters, conditional sorting, selective dominance and forced-row replay from their own entry in a similar contest. All implementations and timings here are local. Earlier hypotheses came from the supplied public titles “Largest Weights First”, “Dual-Weighted Bit Blocks”, “Weights as Bit Blocks” and “Exact minimum set cover: learned root order, direct last three picks”. No board or other entrant's code was consulted.
 
-Use Python 3.13.18 with `-P -s` for entries, a single pinned CPU and alternating old / null / new and new / null / old order. The drivers count child user and system CPU via `os.wait4` and check output bytes. Each comparison omits one warmup round. Intervals are approximate 95% intervals on the mean of round averages. The null cancels from the paired difference. Load varied substantially with the concurrent build. A 52-round self-comparison of v4 gave changes of +0.296 ± 0.767, −0.836 ± 0.806 and +0.061 ± 0.252 ms. Treat small differences cautiously.
+The baseline is the unmodified version 5 entry saved in `lab/v5.py`. Before edits it matched the entry byte for byte. All process comparisons alternated old/null/new and new/null/old on a single CPU with Python 3.13.18, `-P -s`, one warmup round and output verification on every trial. The parent measures user plus system time via `wait4`. We report means and approximate 95% intervals from round averages. The control cancels from the paired difference. Changes in these tables are **new minus old in ms per batch**. Each row uses its own contemporary baseline. Do not add the savings from different rows.
 
-All changes are candidate minus baseline, in milliseconds **per batch**. Negative is faster. Practice and large have 61 and 60 instances. Mixed in the whole-process tables averages mix00–09. Each row has its own contemporaneous baseline. The solver-only screening driver `tests/quick5.py` alternates solver bodies with cyclic collection disabled symmetrically and excludes I/O and compilation. Its narrower comparisons guide experiments, while final comparisons include the full process.
+The 74-round v5 self-comparison measured +0.025 ± 0.209 on practice, +0.099 ± 0.368 on large and +0.123 ± 0.117 on mixed. Machine load varied markedly, including a one-minute load of 7.77. Results on different days or at different loads can move together. For preliminary screens `tests/quick5.py` measures CPU around each solver body, alternates programs, disables cyclic GC for both and checks all answers. It excludes parsing, file access and compilation. Those screens are marked separately below.
 
-## A. Sparse weights and retrying near covers
+## Isolated experiments
 
-| Variant against v4, 100 rounds | Practice | Large | Mixed |
-|---|---:|---:|---:|
-| Sparse weights without groups, `lab/raise.py` | −0.315 ± 0.495 | +1.165 ± 0.507 | +1.699 ± 0.254 |
-| Same with more incompatible-point tests | −3.284 ± 2.239 | −1.663 ± 2.985 | +0.659 ± 0.812 |
-| Up to 16 three-row retries, `lab/retry.py` | +0.060 ± 0.979 | −2.730 ± 0.761 | −0.891 ± 0.293 |
-| First and third together | −1.617 ± 1.634 | −2.118 ± 1.497 | +1.287 ± 0.374 |
-
-The sparse policy required incidence at most six per point, at most 1.5 rows per point, spread at least three and initial slack at least three. Starting with ones, it raised points in reverse v4 rank order twice under a cap one above maximum size, stopping at 90 bits. It required total weight at least (initial budget − 1) times the cap. The diagnostic results below explain why replacing group bounds proved expensive. Retrying worked best in combination with sorting the two-row starts.
-
-## B. Largest weights first
-
-`tests/weight_order.py 78` controls three independent switches in `lab/weighted.py`. The common weighted path uses the sparse gate above and sorts rows by projected weight. P selects the highest-weight pivot, with rarity breaking ties. B stops at the first projected gain below the required gain. The projected weight bounds actual gain from above. R tries all possible first rows in descending weight, dropping earlier original rows in later subtrees and disabling dominance there. Every cover has a first row in this order. The suffix sum bounds the remaining available capacity. Dropping representatives without restoring the dominated rows could otherwise lose a solution.
-
-| P B R | Practice | Large | Mixed |
-|---|---:|---:|---:|
-| 0 0 0 | +3.962 | +2.419 | +3.750 ± 0.454 |
-| 1 0 0 | +2.848 | +1.935 | +5.232 ± 0.436 |
-| 0 1 0 | +4.670 | +1.274 | +3.370 ± 0.834 |
-| 0 0 1 | +5.638 | +6.352 | +10.443 ± 0.325 |
-| 1 1 0 | +1.118 | +2.758 | +4.481 ± 0.840 |
-| 1 1 1 | +3.712 | +4.198 | +12.433 ± 0.380 |
-
-The root scan expanded too many starts. Early exit alone did little. All configurations lost to v4. The final program uses weight to order projected choices and retains the rare-point pivot.
-
-### Bound quality at fixed order
-
-`python3.13 tests/bounds5.py 0 10` generates a per-case CSV. Each cell gives calls at **optimum minus one / optimum**. A skipped budget contributes zero. The comparison uses the same rarity order, projected choices, greedy incompatible-point test and direct last pair in all columns. All have the sorted size bound. Each additional bound is tested separately. The group column has v4's floor. Here cheap raising and the LP are applied to every solvable case, without the sparse gate. These figures isolate bounds and differ from the actual programs' call counts.
-
-| Maker | Cases | Size | Groups | Raise | Exact dual |
-|---|---:|---:|---:|---:|---:|
-| Sizes | 157 | 164068 / 122575 | 69008 / 48592 | 154488 / 121615 | 53481 / 77404 |
-| Chance | 70 | 47836 / 7830 | 31494 / 7142 | 37005 / 7518 | 11386 / 4221 |
-| Hidden covers | 66 | 24496 / 69103 | 5267 / 22162 | 22845 / 66900 | 3167 / 31953 |
-| Neighborhoods | 86 | 143766 / 77760 | 37183 / 27392 | 143749 / 77751 | 143463 / 77353 |
-| Fixed count | 111 | 168914 / 46737 | 70744 / 26607 | 95287 / 35374 | 27951 / 18994 |
-| Figures | 12 | 84 / 818 | 17 / 426 | 84 / 818 | 84 / 785 |
-| Small | 11 | 8 / 30 | 8 / 30 | 6 / 30 | 0 / 30 |
-| Total | 513 | 549172 / 324853 | 213721 / 132351 | 453464 / 310006 | 239532 / 210740 |
-
-`tests/dual.py` uses integer dictionary simplex with a common denominator. It verifies nonnegative feasible point weights and fractional row prices with identical objective for every solution. This proves LP optimality. The offline search keeps a separate bit for every point and sums weights with byte tables, so zero prices never erase a point. The six-round multiplicative alternative reduces weights on points in highly loaded rows and rescales the best iterate to small integers. Its rounded totals are approximate.
-
-| Bound | First budget exact / 513 | All calls | Mean weight sum / peak row | Setup CPU across sample |
+| Change from v5 | Rounds | Practice | Large | Mixed, 10 batches |
 |---|---:|---:|---:|---:|
-| Size | 39 | 900984 | 5.679 | shared |
-| Groups | 39 | 356376 | 5.679 | shared |
-| Two raises | 45 | 773295 | 6.288 | 24 ms |
-| Multiplicative, target 60 | 44 | 807954 | 6.208 | 139 ms |
-| Multiplicative, target 120 | 47 | 750976 | 6.388 | 137 ms |
-| Multiplicative, target 240 | 47 | 731403 | 6.448 | 136 ms |
-| Exact LP | 216 | 450338 | 7.237 | 22144 ms |
+| A. Raise up to width plus two below density nine | 102 | −0.421 ± 0.303 | +0.328 ± 0.224 | −0.183 ± 0.095 |
+| B. Dense packed gains, `lab/packed.py` | 88 | +3.309 ± 0.430 | +3.793 ± 0.330 | +3.599 ± 0.099 |
+| C. Keep traversal order when slack is small | 102 | +2.794 ± 0.382 | +0.435 ± 0.265 | +0.243 ± 0.110 |
+| D. Skip dominance on regular high pivots and very wide rows | 102 | +0.042 ± 0.208 | +0.243 ± 0.270 | −0.270 ± 0.129 |
+| E. Remember near misses during forced selection | 102 | −0.041 ± 0.273 | −1.180 ± 0.258 | −0.379 ± 0.086 |
+| A + D + E | 88 | −0.346 ± 0.337 | −0.838 ± 0.326 | −0.903 ± 0.097 |
+| Lazy projection for every table, `lab/lazy.py` | 88 | −0.287 ± 0.403 | −0.169 ± 0.369 | −0.115 ± 0.119 |
+| Traversal after 48 recursive calls, `lab/switch.py` | 88 | +2.592 ± 0.357 | +1.923 ± 0.293 | +1.572 ± 0.108 |
+| New subtree-time ranking | 95 | +0.328 ± 0.278 | +1.064 ± 0.376 | +0.480 ± 0.154 |
+| Fitted method selection, `lab/dispatch.py` | 95 | −0.030 ± 0.334 | −0.406 ± 0.318 | −0.741 ± 0.123 |
 
-The exact LP is strong at the root, particularly for unequal rows, but its static prices often remain poor after overlap, especially for neighborhoods. The setup times are diagnostic costs of constructing weight vectors, excluding the common tables. The LP stays offline.
+A required at least 25 points, width at least six and spread at least three. The two passes keep the original group bound, including both group marks on heavy points when a row owns two groups. C used slack below six on equal widths or below nine for spread one or two, retaining the same two-level expansion. D skipped reduction at pivot positions at least 16 for equal widths or for any position at weighted width 13 or more. E saved a state entering a forced pair or reaching one after a forced pick, including before a bound rejection. In the final search we save after the pick. This needs only one extra check and preserves the important new states.
 
-## C. Ranking starts
+### Dense gain fields
 
-These commands regenerate the ranking experiment. The training and validation generators use the local reference-work cutoff. They keep solvable instances with at least 30 points and optimum at least four. No public cases are training records.
+B applied at mean incidence at least nine, spread at least three and initial size budget at least three. Each of up to 64 fields holds an exact row gain below 64 and a guard at 64. Adding 64 − k in each field sets the guard precisely for gains at least k. The sum never reaches 128. Subtracting the sum of incidence vectors of newly covered points cannot borrow from another field. The cache is indexed by that point set.
 
-```sh
-python3.13 tests/learn.py collect 690017 6000
-python3.13 tests/learn.py collect 690019 1800
-python3.13 tests/learn.py fit 690017 690019
-python3.13 tests/validate5.py 690019 lab/v4.py lab/learned.py main.py
-```
+For r remaining points and d slots, a solution contains some row of gain at least h = ceil(r/d). The solver branches on the shorter of this list and the available pivot list. Any cover contains a first member in that order, so earlier members may be removed in each subsequent branch. Even allowing every available row to contribute its excess above h − 1, the capacity is at most d(h − 1) plus the sum of threshold counts for k at least h. Stop counting once the upper bound reaches r or no higher gain exists. The final pair may freely reuse the original row lists. This only relaxes the sibling restriction, and a returned pair is an actual completion.
 
-The independent checker gives the optimum. A separate completion search labels first and second choices at that budget. The fit regresses the score difference between successful and unsuccessful choices toward −1, with each instance contributing equal total pair weight. Features in order are remaining count, remaining raised weight, live groups, remaining points in the rarer half and total size of selected rows. Coefficients are rescaled to peak absolute value 48 and rounded. Positive scores rank later.
+Across 94 eligible systems from the ten mixed batches, the v5 body took 49.14 ms with 32,513 calls. B took 76.28 ms and 34,698 calls. A second implementation ordered rows by actual residual and inlined the pair at depth three. It took 67.38 ms and 14,872 calls. Inlining alone moves work outside the count. Both variants paid for maintaining counters on many easy systems. The first also expanded too many losing choices. The second lost 112.2 ms on the dense training group and 32.3 ms on validation. We dropped the separate search.
 
-| Level | Full fitted vector | Validation first hits, baseline → fitted | Earlier failures, baseline → fitted |
-|---|---|---:|---:|
-| First | 10, 48, −17, 28, −10 | 1532 → 1557 | 452 → 399 |
-| Second | 48, 21, −12, 18, 28 | 1337 → 1379 | 1539 → 1273 |
+### Where ordering matters
 
-The validation baseline sorts admissible starts by count then live groups. The second-level count, live and rare fit was (48, −12, 31) overall and (48, −10, 31) on dense variable rows. On the dense validation subset the latter reduced failures from 212 to 165. The two-feature fit was (48, −14) overall and (48, −11) on dense systems. We tested the nearby ratio 4 to −1 on the weighted residual and live groups. This ratio is a hand-rounded approximation selected by mixed timings. The ten-order screen below includes alternatives. Learned scores never prune.
+On ten mixed batches the slowest 55 of 555 systems used 32.9% of v5 solver time. Of those, 25 had equal row widths, 11 were dense with unequal widths, eight medium, seven nearly uniform and four sparse. All six worst systems had 38–40 points, 59–64 rows and optima between seven and eleven. The first two dense examples alone took 4,540 and 3,317 calls. The slowest six accounted for 25.6% of practice and 35.5% of large. One slow large system had only 215 recursive calls, but 64 rows of size 11. The opening, setup and inner scans matter too.
 
-| Variant vs v4 | Practice | Large | Mixed | Feasible calls on validation |
+The second order tried after 48 calls switched only at a completed start, keeping all untried states. On 20 mixed batches, reordering remaining starts by count then groups at 48 calls cost +0.768 ± 2.640 ms in a noisy body screen. Switching to a rare-point score after 96 cost +0.790 ± 0.752. A fixed count-only primary score on uniform instances cost +0.405 ± 0.217. The extra counters and list work were unhelpful. No restart or cutoff is used for pruning.
+
+## Learning from actual costs
+
+The separate training and validation seeds were 690017 and 690019. They give 6,000 and 1,800 solvable systems of at least 30 points with optimum at least four. The reference-work cutoff matches the local mixed generator. No public input or new final seed was used for fitting.
+
+`lab/subtrees.py` completes each entire start, even after an earlier success. It still returns the first budget with a success. `tests/fit6.py` measures seven runs and uses the median CPU per start, including the successful one. For a proposed order it charges every failure before the first success and that success itself. All-failed budgets contribute constant cost and budgets solved during replay need no opening. This estimates reordered work with the original traversal's cache effects. Whole-process experiments test the resulting scores again.
+
+The integer grid included traversal and the old order. Features were remaining weight, live groups, upper-half weight, pivot position, incompatible weight at that pivot and number of projected pivot choices. We first fitted the first three features, then tried adding each of the last three separately to leading scores. Ties prefer more groups then smaller residual masks. The v5 coefficients start with (4, −1), followed by zeros.
+
+| Structure | Training starts lists / validation lists with a hit | Fixed failures ms, train / validation | Old → best three-feature CPU, train | Validation | Chosen first three coefficients |
+|---|---:|---:|---:|---:|---|
+| Regular | 839 / 267 | 352.47 / 104.60 | 213.82 → 202.70 | 66.07 → 64.52 | 4, 0, 0 |
+| Nearly uniform | 753 / 229 | 67.76 / 30.16 | 102.53 → 97.89 | 30.11 → 29.62 | 4, −2, 1 |
+| Sparse | 537 / 168 | 171.15 / 54.00 | 39.41 → 37.95 | 11.27 → 11.65 | 4, −1, −1 |
+| Medium | 281 / 99 | 204.05 / 62.33 | 34.59 → 33.13 | 9.92 → 11.20 | 4, −1, −1 |
+| Dense | 375 / 108 | 238.49 / 67.15 | 33.37 → 33.37 | 12.24 → 12.24 | 4, −1, 0 |
+
+The process trial used the first two fitted scores and retained v5 elsewhere. The savings did not survive the added arithmetic, changed replay and new cache order. The final score remains the v5 approximation to the earlier success-label ranking.
+
+### Selecting a method
+
+`tests/select6.py` compares each candidate to v5 on identical generated instances, alternates the order and uses the median of five timed solver calls after warmup for each side. For each category the model selects the candidate with the lowest ratio of aggregated training times, including setup. The five bins require only the width range and total incidence. The outputs below are actual validation times relative to a freshly measured v5. The model makes no prediction about the optimum.
+
+| Structure | Train n | Choice | Train ratio | Validation n | Validation ratio |
+|---|---:|---|---:|---:|---:|
+| Equal widths | 1724 | D and E | 0.9323 | 524 | 0.9346 |
+| Spread 1–2 | 1044 | E | 0.9518 | 323 | 0.9653 |
+| Spread ≥3, incidence <6 | 1146 | E | 0.9935 | 349 | 0.9975 |
+| Spread ≥3, incidence 6 to below 9 | 1027 | Raise to width + 2 | 0.9651 | 309 | 0.9763 |
+| Spread ≥3, incidence ≥9 | 1059 | Raise to width + 2 | 0.9810 | 295 | 0.9488 |
+
+The regular winner also enabled A, which never applies there. The distinct rules were measured together in the dispatch prototype. Among the alternatives, unit weights cost 496.7 ms on sparse training cases and 161.3 ms in validation. A by itself increased sparse time by 3.1 ms in each sample but saved 14.2 and 2.8 ms on medium cases. The wider ceiling including dense cases saved 10.2 and 7.9 ms there. These results motivated one density threshold at six. In the combined entry we also save residuals during forced chains for all structures, avoiding a separate condition.
+
+## Combining and simplifying
+
+| Process experiment against v5 | Rounds | Practice | Large | Mixed |
 |---|---:|---:|---:|---:|
-| v4 | — | — | — | 346636 |
-| Dense three-feature order, `lab/learned.py` | +1.929 | +2.856 | +0.151 ± 0.685 | 339770 |
-| Sort each level separately | +4.179 | +8.048 | +0.883 ± 0.681 | 339924 |
-| Joint list, three features | +1.344 | +0.387 | −0.480 ± 0.740 | 287107 |
-| Probe predicted budget before proving smaller budgets | +1.246 | +4.719 | +0.659 ± 1.151 | — |
+| Raw pair lists and lazy projection | 90 | −0.759 ± 0.294 | −1.014 ± 0.209 | −1.234 ± 0.114 |
+| Cache the two masks together for each projected choice | 90 | −1.034 ± 0.254 | −1.989 ± 0.298 | −1.909 ± 0.109 |
+| Special equal-width setup | 116 | −1.142 ± 0.281 | −1.584 ± 0.399 | −1.881 ± 0.099 |
+| Simpler setup and raw regular high pivots | 99 | −1.566 ± 0.309 | −1.759 ± 0.366 | −2.258 ± 0.095 |
+| Share raw transitions, retain first dominating row in traversal | 90 | −1.752 ± 0.715 | −2.185 ± 0.868 | −3.003 ± 0.288 |
 
-The first row of experiments ran 110 rounds, the other three 95. The budget probe used training gap histograms. Among 1,146 uneven low-density training cases none met the initial bound. In the next two density bands just 5/1696 and 2/390 did. The trial probed two budgets higher in the first band and one higher in the others. A failure refutes all smaller budgets by monotonicity. After success it explicitly tested smaller budgets and handled early completion. Extra work on successful probes outweighed the cheap initial failures.
+In solver-only screens, skipping all dominance cost 1.33 ms per mixed batch in the fixed-count contribution alone. Collapsing the two raising passes into a single raise of up to two cost 0.736 ± 0.184 ms overall against v5, despite including other improvements. A one-unit group-slack split saved only 0.318 ± 0.286 ms against v5, less than the other combined searches. A separate exact-cover search on initially tight budgets added 0.228 ± 0.159 ms against the equal-width setup. Checking for tightness throughout added 0.507 ± 0.120. These shortcuts missed useful saved residuals.
 
-## D. Direct last three
+The special equal-width setup raised measured compilation by 0.145 ± 0.011 ms and the net time of short small-maker batches by 0.160 ± 0.070. The simplified transition representation avoids separate full-row and projected lookup dictionaries on the hot path. A 24-batch body comparison with this change gave −2.951 ± 0.363 ms against v5. Applying the raw path to nearly equal and very wide rows as well gave −2.942 ± 0.124. The original 13-point-and-under path retained the failed-budget cache throughout.
 
-All three 95-round variants first test the greedy packing and flatten the pair loop after each admissible third-last row. Pair rejection uses three mutually incompatible points. If two points cannot share a row, every successful pair has one row through each. Choosing the shorter list is safe with full masks for the lower-ranked point. For the incidence lookup a bit survives exactly when that original row contains every residual point.
+Three additional changes on 26 mixed batches did not improve the selected combination. Opening two levels on all weighted universes of at least 30 units cost +0.084 ± 0.282 ms. Skipping projection for lists of at most two cost +0.058 ± 0.094. Starting to raise at width five cost +0.030 ± 0.055. A third unit of ceiling on dense inputs gave −0.120 ± 0.128 on mixed but +4.392 ± 0.379 on practice. Removing the four-point incompatibility check when three slots remain saved 0.462 ± 0.128 on mixed. We kept that change. It can increase recursive call counts while lowering total cost.
 
-| Change vs v4 | Practice | Large | Mixed |
-|---|---:|---:|---:|
-| Inline scan, `lab/triple.py` | −0.324 | +0.524 | +0.783 ± 0.678 |
-| Shorter of incompatible lists | +0.954 | −0.659 | +2.221 ± 0.826 |
-| Final row by incidence intersection | +1.015 | +1.412 | +2.286 ± 0.759 |
+## Final search and correctness checks
 
-The extra setup and per-choice operations consumed the saved calls. The entry retains a direct pair and calls it from the three-row search.
-
-## Further bounds and combinations
-
-Of 326,771 calls to v4's main recursive search over ten mixed batches, 57,849 hit equality in the group bound with live groups present. Those rows are forced. Only 27,734 calls repeated a prior (budget, residual) pair. The following whole-process changes use 80 rounds against v4.
-
-| Experiment | Practice | Large | Mixed |
-|---|---:|---:|---:|
-| Force at equality, `lab/force.py` | +1.290 | −0.602 | −0.881 ± 1.249 |
-| Inline the forced loop | +1.493 | +1.819 | −0.860 ± 1.205 |
-| Cache all internal residuals | +2.065 | +2.388 | +2.601 ± 0.647 |
-| Cache children with live groups | +3.493 | +3.919 | +3.292 ± 0.618 |
-| Force plus three-row retries | −0.148 | −4.181 | −1.109 ± 0.758 |
-
-The last combination took 262,889 walk calls compared with 327,003 total walk and small-cover calls for v4. Reintroducing weights **inside** the group bound changed the result from A. Each weight unit is a bit and each group contains at least one such unit. For an owner row, removing a point of weight w kills at most w of its groups. This retains the overlap information lost by using just the maximum weight.
-
-Solver-only screens against the combined search gave the following mixed changes. Two passes with cap equal to maximum length saved 1.403 ms. Increasing the cap by one saved 1.958 ± 0.356, mostly fixed-count cases. Using the last row of the initial size budget as cap cost 0.978. Rising caps in three passes saved 0.932 and 1.117 in two schedules. Incidence thresholds 6, 8, 9, 10 and 14 gave changes of +0.220, −0.620, −0.771, −0.540 and −1.105 against the first cap-plus-one prototype after simplifying the group construction. Nine had a better practice result than ten or fourteen. Unlike the sparse isolation trial, the combined variant allows all row counts and has no 90-bit truncation. Two passes limit the length to three times the universe size.
-
-| Whole process vs v4, 92 rounds | Practice | Large | Mixed |
-|---|---:|---:|---:|
-| Weighted groups, force, old prefix hint and retries | +1.071 | −5.295 | −3.213 ± 0.175 |
-| Remove old hint | +0.400 | −5.702 | −3.832 ± 0.420 |
-| Save one start per first row | −0.784 | +0.581 | −3.961 ± 0.181 |
-| Save one start globally | +0.714 | +3.602 | −2.498 ± 0.157 |
-| Joint learned order and retries | −2.944 | −3.360 | −4.965 ± 0.113 |
-
-Further solver-only tests compared ten start scores over 24 mixed batches. Against the three-feature fit, using four times remaining weight minus live groups saved 1.632, 2.224 and 0.376 ± 0.154. Including twice the rare-half count also saved 0.371 on mixed, but saved less on both public batches. Nine pivot scores and eight neighbor-based adjustments gave no convincing reason to replace the v4 score. Plain degree alone cost 9.87 on mixed. Seven floor alternatives failed to win. Lowering the floor indiscriminately cost 14.94, especially on neighborhoods.
-
-A one-unit slack experiment branched on including a live owner or discarding a group and forcing all the others. It saved 0.258 ± 0.170 in the mixed body screen. A bitset exact-cover shortcut on completely full budgets saved 0.703 on large and 0.001 on mixed. Their extra compilation costs and inconsistent public results argued against adding either path.
-
-Finally we combined point and group marks during construction, simplified candidate sorting, removed the separate tagged-list cache and restricted packing to the last three slots. This package against the previous two-feature prototype saved 1.072 ± 0.525 on practice, 1.231 ± 0.523 on large and 0.786 ± 0.144 on mixed in 82 paired process rounds.
-
-## Final selection and limits
-
-Keeping group marks above the weighted point blocks throughout setup cut compilation. A separate two-group update alternates weight-one points and sets both bits for heavier ones. Extending raising to large spreads even in dense cases saved another 0.829 ± 0.415 on practice, 1.396 ± 0.850 on large and 1.003 ± 0.160 on mixed in 110 paired rounds against the compact restricted version. The final gate uses maximum row length at least six and either spread at least five, or spread at least three with mean incidence at most nine. The floor is one below the last weighted size needed by the initial budget, lowered once more at weighted maximum at least six and a gap of at least three to the smallest unweighted row. It stays positive.
-
-After 150 minutes, four new approaches failed to improve mixed performance against the selected version. Each comparison ran 96 paired rounds. The final entry was kept unchanged for an independent evaluation.
-
-| Additional approach | Practice | Large | Mixed |
-|---|---:|---:|---:|
-| Bucket scores and sort only ties reached | +0.500 | −0.019 | +0.203 ± 0.150 |
-| Check last-row masks in parallel integer lanes | +0.743 | −0.743 | +0.369 ± 0.144 |
-| Maximum projected gain through the pivot plus ordinary capacity | +1.300 | +1.327 | +1.511 ± 0.149 |
-| Save a one-slot residual and retry with two rows | +1.412 | +0.530 | +0.414 ± 0.297 |
-
-The [entry measurements](README.md#cpu-measurements) include absolute times and paired changes. The initial mixed run and the old reserve used 110 rounds. The final data from seed 412759853 used the same sampling protocol and a fresh output folder. It was generated after all algorithm choices and timed for 48 rounds.
-
-### Per-generator check
-
-All 77 saved homogeneous batches have 60 instances. Each program ran 36 times after warmup. The changes include compilation and I/O. These are regression samples from the prior revision, also used to investigate small and figure regressions. They are separate from the final mixed confirmation set.
-
-| Maker | Batches | v4 | Entry | Paired change |
+| Maker | v5 calls | v6 calls | Last failure v5 → v6 | Success v5 → v6 |
 |---|---:|---:|---:|---:|
-| Sizes | 5 | 43.759 ± 0.643 | 37.278 ± 0.803 | −6.481 ± 0.374 |
-| Chance | 41 | 32.212 ± 0.137 | 27.017 ± 0.108 | −5.195 ± 0.134 |
-| Hidden covers | 5 | 23.210 ± 0.193 | 20.890 ± 0.238 | −2.320 ± 0.263 |
-| Neighborhoods | 5 | 55.367 ± 0.587 | 45.093 ± 0.724 | −10.274 ± 0.462 |
-| Fixed count | 5 | 34.451 ± 0.334 | 25.243 ± 0.254 | −9.209 ± 0.320 |
-| Figures | 8 | 13.598 ± 0.180 | 13.689 ± 0.271 | +0.091 ± 0.250 |
-| Small | 8 | 1.964 ± 0.112 | 2.297 ± 0.091 | +0.333 ± 0.118 |
+| Sizes | 74134 | 72162 | 51286 → 50183 | 21620 → 21034 |
+| Chance | 22169 | 24432 | 20068 → 21979 | 1665 → 1969 |
+| Hidden covers | 19009 | 16381 | 3313 → 3457 | 15589 → 12811 |
+| Neighborhoods | 38181 | 35583 | 27695 → 28243 | 10486 → 7340 |
+| Fixed count | 38084 | 40874 | 30108 → 32503 | 6550 → 6987 |
+| Figures | 485 | 496 | 14 → 14 | 471 → 482 |
+| Small | 172 | 172 | 98 → 98 | 43 → 43 |
+| Total | 192234 | 190100 | 132582 → 136477 | 56424 → 50666 |
 
-The no-regression goal was missed on small batches. Fixed script costs are a large fraction of these very short processes. Changes to the small solver alone could not pay for the larger main program. Keeping the small failure cache protects against repeated subtrees. The figure difference is inconclusive. The other five families improved.
+Calls count entries to the main recursion and the small search on mix00–09. The opening and forced loop are outside the count. The last pair is one call. Earlier budgets account for the balance. Across 513 solvable instances, both versions hit the first budget 38 times. V6 spent 1.1% fewer calls overall and 10.2% fewer at the successful budget. It used 2.9% more at the final failed budget. Less work per call and simpler setup account for much of the CPU gain.
 
-### Recursion in the actual entries
+In a 16-pass profile, 1,144 samples split into 583 in the recursive walk, 346 in setup and opening inside solve, 120 in main including parsing and output, 66 in forced chains, 22 in lazy reduction, one in the small search and six in the driver. Compilation was outside the samples. A paired 400-compile test gave 1.833 ± 0.029 ms for v5 and 1.771 ± 0.022 ms for v6, a change of −0.063 ± 0.027.
 
-Each call to `walk` or the small search `cover` counts once. The explicit two-level opening and the forced-owner loop do work outside that count. A saved three-row probe is charged to the new budget. The numbers are complementary to CPU measurements. Proof and feasible are only the final two budgets. Earlier budgets make up the difference.
+All 13 retained programs agreed with the independent expected results. The main input suite has 163 public and 3,362 generated systems. Other sets contain 1,116 older confirmation cases, 4,620 single-maker cases, 6,000 training cases, 1,800 validation cases, 1,819 previous unseen cases and 2,249 new cases. The last 40 batches used seed 827034119 after the entry was fixed. That gives 21,129 input checks per solver. Independent union DP added 65,808 exhaustive families, 200,000 repeated or near-duplicate systems and 12,000 expanded systems. Expanding a point into an inseparable block and duplicating rows preserve the optimum. Each solver passed 298,937 checks. The separate sibling-ban tests also passed. Checks are counted by suite and do not imply that all systems are distinct.
 
-| Maker | v4 all | Entry all | Entry proof | Entry feasible |
+The entry's process verification peaked at 38.58 ms wall on the public files, 127.95 ms on the original mixed files and 127.09 ms on three stress files. Wall times in repeated timing runs depend on competing workloads. The official 1.7-second wall cap, hidden inputs, official CPU and rank have not been tested here. Local Python was 3.13.18. The kit describes 3.13.17.
+
+## Repeatability
+
+A second run of exactly the same entry on CPU 4 repeated the original 148-round experiment. The README pools all 296 round means. The intervals describe local timing variability under these loads and do not include uncertainty about hidden input composition. The two blocks separately were as follows.
+
+| Workload | Block | v5 ms | v6 ms | Paired change |
 |---|---:|---:|---:|---:|
-| Sizes | 108052 | 74134 | 51286 | 21620 |
-| Chance | 38232 | 22169 | 20068 | 1665 |
-| Hidden covers | 25822 | 19009 | 3313 | 15589 |
-| Neighborhoods | 58749 | 38181 | 27695 | 10486 |
-| Fixed count | 95468 | 38084 | 30108 | 6550 |
-| Figures | 508 | 485 | 14 | 471 |
-| Small | 172 | 172 | 98 | 43 |
-| Total | 327003 | 192234 | 132582 | 56424 |
+| Practice | First | 26.853 ± 1.009 | 23.429 ± 0.702 | −3.424 ± 0.761 |
+| Practice | Second | 25.408 ± 0.471 | 23.338 ± 0.867 | −2.070 ± 0.721 |
+| Large | First | 28.145 ± 1.271 | 26.089 ± 1.129 | −2.056 ± 0.749 |
+| Large | Second | 26.877 ± 0.668 | 24.529 ± 0.570 | −2.348 ± 0.514 |
+| Mixed | First | 31.131 ± 0.737 | 27.671 ± 0.585 | −3.459 ± 0.304 |
+| Mixed | Second | 30.066 ± 0.379 | 26.681 ± 0.347 | −3.385 ± 0.205 |
 
-On the 1,800 ranking validation instances, all calls fell from 959,063 to 558,850. Last-failure calls went from 582,368 to 366,996 and feasible calls from 346,636 to 178,919. This includes all changes, while the earlier C table isolates the ranking prototypes.
+The first and second entry peak wall times were 127.37 and 158.80 ms. To reproduce the two blocks, run the 148-round command twice with separate `--log` filenames. For each workload within each block, first average the timed triples within each round. Pool those round averages across the two blocks before calculating means and intervals.
 
-Fourteen passes of `tests/profile_entry.py main.py 14` yielded 1,107 samples. The recursive walk took 581, setup and opening loops in solve 344, the main routine including parsing and output 80, lazy dominance 54, forcing 44, the small solver one and the driver three. A separate 1,000-compile test averaged 1.653 ms per script. The compiler cost is outside the samples and included in the process comparisons.
+## Whole-process results by generator
 
-### Reproduction of additional checks
+The following runs used the same final source on CPU 4, with 54 measured rounds on 77 single-maker batches of 60 instances. The row for up to 13 points is a separate 200-round comparison on five batches of 250 total cases drawn from the small family.
 
-Run the README commands and the three training commands above. Then run the following from a clean work directory with those data present. The four family generation commands use two timing rounds just to populate their data. The aggregate comparison uses the saved inputs and recomputes the oracle.
+| Maker | Batches | v5 net ms | v6 net ms | Paired change |
+|---|---:|---:|---:|---:|
+| Sizes | 5 | 36.566 ± 0.475 | 32.675 ± 0.461 | −3.891 ± 0.246 |
+| Chance | 41 | 27.664 ± 0.368 | 25.432 ± 0.326 | −2.232 ± 0.110 |
+| Hidden covers | 5 | 21.552 ± 0.705 | 18.375 ± 0.579 | −3.177 ± 0.282 |
+| Neighborhoods | 5 | 45.460 ± 0.734 | 38.454 ± 0.623 | −7.006 ± 0.563 |
+| Fixed count | 5 | 26.008 ± 0.575 | 23.738 ± 0.463 | −2.270 ± 0.345 |
+| Figures | 8 | 13.743 ± 0.296 | 12.652 ± 0.319 | −1.091 ± 0.122 |
+| Small | 8 | 2.251 ± 0.066 | 2.229 ± 0.117 | −0.021 ± 0.094 |
+| Up to 13 | 5 | 1.704 ± 0.092 | 1.690 ± 0.093 | −0.014 ± 0.084 |
+
+No family showed a statistically clear regression. Small changes of either sign remain possible. The public-only 100-round edge measurement gave 13.091 ± 0.463 → 12.588 ± 0.379 ms, a change of −0.503 ± 0.619. Across repeated whole-process trials the v6 peak wall was 173.44 ms on the new confirmation batches. On homogeneous batches it reached 329.84 ms compared with 320.16 ms for v5 and 100.74 ms for the null. The peak exceeded our 300 ms local guideline on that separate workload.
+
+A separate 60-round measurement on the three original stress batches showed a paired change of −5.233 ± 0.849 ms and a v6 peak wall of 165.96 ms. The primary comparison, public-only comparison, unseen set and stress run all stayed under 300 ms. For comparison with the older baselines run the standard `tests/compare.py` command in the README with `--rounds 42` and replace the first path by each of `lab/v4.py`, `lab/v2.py` and `lab/v1.py`.
+
+## Reproduction and retained alternatives
+
+Generate the main inputs and labels as in the README. Additional suites and diagnostics use these commands.
 
 ```sh
 python3.13 tests/confirm.py prepare
-python3.13 tests/family.py lab/v4.py main.py --rounds 2 --fresh 471097 --kinds figure small --batches 8
-python3.13 tests/family.py lab/v4.py main.py --rounds 2 --fresh 917311 --kinds sizes chance count graph partition --batches 5
-python3.13 tests/family.py lab/v4.py main.py --rounds 2 --fresh 359034 --kinds chance --batches 20
-python3.13 tests/family.py lab/v4.py main.py --rounds 2 --fresh 637411 --kinds chance --batches 16
-python3.13 tests/check_fresh.py lab/v4.py main.py 36
+python3.13 tests/never5.py prepare
+python3.13 tests/family.py lab/v5.py main.py --rounds 2 --fresh 471097 --kinds figure small --batches 8
+python3.13 tests/family.py lab/v5.py main.py --rounds 2 --fresh 917311 --kinds sizes chance count graph partition --batches 5
+python3.13 tests/family.py lab/v5.py main.py --rounds 2 --fresh 359034 --kinds chance --batches 20
+python3.13 tests/family.py lab/v5.py main.py --rounds 2 --fresh 637411 --kinds chance --batches 16
+python3.13 tests/learn.py collect 690017 6000
+python3.13 tests/learn.py collect 690019 1800
+python3.13 tests/fit6.py collect 690017 7
+python3.13 tests/fit6.py collect 690019 7
+python3.13 tests/fit6.py fit 690017 690019
 python3.13 tests/suites5.py lab/*.py main.py
-python3.13 tests/bounds5.py 0 10
-python3.13 tests/weight_order.py 78
+python3.13 tests/never5.py verify lab/*.py main.py
+python3.13 tests/compile6.py lab/v5.py main.py
+python3.13 tests/slow6.py 10 11 lab/v5.py lab/packed.py main.py
+python3.13 tests/profile_entry.py main.py 16
+python3.13 tests/check_fresh.py lab/v5.py main.py 54
+python3.13 tests/never6.py tiny lab/v5.py main.py 200
+python3.13 tests/never6.py public lab/v5.py main.py 100
 ```
 
-Every retained program matched all 163 public answers, 3,362 original generated instances, 1,116 previous confirmation cases, 4,620 single-maker instances, 6,000 training instances, 1,800 validation instances and 1,819 never-tuned cases. These 18,880 checks per program complement the union DP tests. Each program passed 65,808 exhaustive families through four points, 200,000 systems with repeated and near-duplicate rows, and 12,000 expanded systems. That is 296,688 checks per program, with no mismatches. The expansion duplicates each point into a nonempty block, replacing it by the whole block in every containing row. Duplicate rows and duplicate points preserve the optimum in both directions. The expansion script's category labels describe the older v4 opening policy.
+For per-method timings run `python3.13 tests/select6.py compare 690017 5 lab/v5.py lab/*.py main.py`, repeat with seed 690019, then run `python3.13 tests/select6.py fit 690017 690019 lab/*.py main.py`. This recomputes the best bins for the supplied methods. The original screen used A, C, D, E, their A+D+E combination, lazy projection, switching, the fitted ranking, wider ceilings on all uneven systems, unit weights and the two gain-field trials. Only representative variants are retained under the twelve-file lab limit. The current retained set therefore gives a different selection experiment.
 
-The final process validation measured wall times of 34.26 ms on practice, 35.87 ms on large, up to 48.50 ms on the 56 original mixed batches and 89.45 ms on the three stress batches. The paired timing campaign included slower wall runs under load. Neither the local proxy nor sampling can establish a worst-case wall guarantee. The kit describes Python 3.13.17 and our local runtime was 3.13.18. No official grading, hidden tests, board timing or qualification were verified.
+The earlier v5 study found 327,003 calls in v4 and 192,234 in v5. At fixed order the simple size bound used 549,172 / 324,853 calls at the last failed and successful budgets. Group marks used 213,721 / 132,351, two raising passes 453,464 / 310,006 and an offline exact LP dual 239,532 / 210,740. The dual's setup cost was 22.14 seconds for 513 cases. The entry keeps integer weights with group marks.
 
-## Retained baselines and older experiments
-
-The archive contains v1, v2 and v4 because their paired measurements anchor the comparison. The historical v2 search reached 373,234 walk calls on mix00–09. The explicit sibling experiment cut this to 305,979 but cost 6.421 ± 0.287 ms more per mixed batch. The configurable frontier experiment was the source of the two-level opening in v4. Both remain to support the earlier dedicated tests.
-
-* In `lab/explicit.py` each dominated or equal projection belongs to a retained representative's family. For a solution avoiding prior bans, take the earliest represented family at the pivot. Replacing its member by the representative can only shrink the residual, and all earlier families may be excluded in this branch. A banned representative still stands for an available member. This proves the one-way completeness implication. All selected representatives are real input rows. Both dedicated ban checks passed.
-* In `lab/frontier.py` expanding one more level merely enumerates the same choices before recursion. Equal states at equal depth have the same completions. Either keeping duplicates or removing them is safe.
-* In `lab/learned.py` ranking only permutes valid choices. `lab/retry.py` and `lab/force.py` independently implement the three-slot replay and equality deduction proved in the README. `lab/raise.py` uses positive integer blocks and only the sorted weight bound on its weighted path. Sections B and D give the arguments for `lab/weighted.py` and `lab/triple.py`.
+* The earlier baselines v1, v2, v4 and v5 are retained for paired comparisons. The explicit sibling, frontier and weighted experiments support earlier diagnostic scripts.
+* In the explicit ban experiment, assign each dominated or equal choice to a retained representative. For any solution avoiding prior bans, choose the earliest represented family it uses. Replacing its member with the representative can only shrink the residual. All earlier families can be excluded, and a banned representative still stands for an available family member. This gives completeness. Every selected row is real.
+* The frontier variants only enumerate more choices before recursion. Equal residuals at equal depth have the same completions. The weighted experiment uses positive blocks. Projected gain bounds actual gain from above, so a list sorted by projected gain may stop at the first insufficient gain. A root scan removing earlier rows is complete by taking each cover's earliest original row, with dominance disabled on that path.
+* The packed search has its own proof above. Dispatch changes the bound parameters and order only. Lazy projection builds the same masks on demand. Switching retains all untried starts. The subtree recorder searches past success within a budget and reports the same minimum.
 
 ## Next three experiments
 
-1. Learn from measured subtree costs as well as optimal-cover labels. A single expensive failed start can outweigh many cheap failures.
-2. Use a small collection of pairwise conflicting live owners to strengthen the remaining group bound before equality, especially on equal-size neighborhoods.
-3. Share more setup between the small and large searches. Track compilation time and end-to-end CPU on short batches as explicit acceptance criteria.
-
+1. Maintain the rows that still have full gain as a single bitset and count only a second loss level when the remaining slack justifies it. This targets the cost of rebuilding exact gain fields.
+2. Train a model for selecting which failed residuals to retry, using the measured cost of the next budget as the objective. Replay can bypass the entire opening.
+3. Estimate the best possible gain of the final pair using a small set of preselected incompatible points. Charge all setup costs to the comparison, especially on short batches.

@@ -1,4 +1,4 @@
-"""Record trial depths, recursive calls and leaves without editing the entry."""
+"""Observe budget trials, proof and feasible calls without editing solvers."""
 from checker import DATA, read
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -6,9 +6,6 @@ import sys
 import csv
 from duplicates import load_solver
 from run_public import ROOT
-
-path = Path(sys.argv[1])
-solve = load_solver(path)
 
 
 def observe(frame, event, arg):
@@ -18,27 +15,29 @@ def observe(frame, event, arg):
         state = frame.f_locals
         if arg < 2:
             root = arg
-        elif 'capacity' in state and state['capacity']:
+        elif state.get('capacity'):
             bits = state['full'].bit_length()
             root = next(i for i, value in enumerate(state['capacity']) if value >= bits)
         else:
             root = min(calls, default=arg)
-    if event == 'call' and name in ('walk', 'cover'):
+    if event == 'call' and name in ('walk', 'cover', 'visit'):
         state = frame.f_locals
-        depth = state['depth'] if name == 'walk' else state['slots']
+        depth = state['depth'] if 'depth' in state else state['slots']
         if frame.f_back.f_code.co_name != name:
             parent = frame.f_back
-            while parent.f_code.co_name != 'solve':
+            while parent.f_code.co_name not in ('solve', 'packed'):
                 parent = parent.f_back
             trial = parent.f_locals.get('limit', depth)
         calls[trial][depth] += 1
 
 
+path = Path(sys.argv[1])
+solve = load_solver(path)
 summary = defaultdict(Counter)
 columns = 'instances roots bits nodes proof found earlier pairs'.split()
 output = ROOT / '.work' / (sys.argv[2] + '.csv')
-with output.open('w') as f:
-    writer = csv.writer(f)
+with output.open('w') as stream:
+    writer = csv.writer(stream)
     writer.writerow(['batch', 'index', 'maker', 'answer', 'initial', 'bits',
                      'trial', 'remaining', 'nodes'])
     for j in range(int(sys.argv[3]) if len(sys.argv) > 3 else 10):
