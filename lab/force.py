@@ -2,16 +2,43 @@ import os
 
 
 def solve(n, rows):
+    full = (1 << n) - 1
     rows.sort(key=len, reverse=True)
     width = len(rows[0])
     if width == n:
         return 1
+    if n <= 16 or n <= 24 and len(rows) <= 24:
+        options = [[] for _ in range(n + 1)]
+        for row in rows:
+            mask = full
+            for x in row:
+                mask ^= 1 << x
+            for x in row:
+                options[x + 1].append(mask)
+        if not all(options[1:]):
+            return -1
+        failed = {}
+
+        def cover(left, slots):
+            cap = width * (slots - 1)
+            for mask in options[left.bit_length()]:
+                rest = left & mask
+                if not rest or (rest.bit_count() <= cap and failed.get(rest, 0) < slots - 1
+                                and cover(rest, slots - 1)):
+                    return True
+            failed[left] = slots
+            return False
+
+        size = (n + width - 1) // width
+        while not cover(full, size):
+            size += 1
+        return size
+
     score = [0] * n
     capacity = [0]
     for row in rows:
-        size = len(row)
-        capacity.append(capacity[-1] + size)
-        weight = size + 2
+        weight = len(row) + 2
+        capacity.append(capacity[-1] + len(row))
         for x in row:
             score[x] += weight
     if 0 in score:
@@ -19,36 +46,34 @@ def solve(n, rows):
     limit = 2
     while capacity[limit] < n:
         limit += 1
-
     rank = [0] * n
     bits = [0] * n
     for i, x in enumerate(sorted(range(n), key=score.__getitem__, reverse=True)):
         rank[x] = i + 1
         bits[x] = 1 << i
-
-    full = (1 << n) - 1
     apart = [full] * (n + 1)
 
     floor = max(1, len(rows[limit - 1]) - 1)
-    if width > floor + 1 and capacity[-1] >= 6 * n:
+    if width - len(rows[-1]) >= 3 and capacity[-1] >= 9 * n:
         floor = max(1, floor - 1)
     hits = [0] * n
-    fresh = 0
+    bit = 1
     for row in rows:
         step = len(row) - floor
         if step <= 0:
             break
         if step == 1:
-            bit = fresh + 1
             for x in row:
                 hits[x] |= bit
         else:
             for j, x in enumerate(row):
-                hits[x] |= (fresh + 1) << (j % step)
-        fresh = ((fresh + 1) << step) - 1
+                hits[x] |= bit << (j % step)
+        bit <<= step
+    fresh = bit - 1
 
     masks = [{} for _ in range(n + 1)]
     prefixes = [(1 << i) - 1 for i in range(n + 1)]
+    owner = [None]
     for row in rows:
         exclude = full
         touch = 0
@@ -56,18 +81,39 @@ def solve(n, rows):
             exclude ^= bits[x]
             touch |= hits[x]
         allow = fresh ^ touch
+        if len(row) > floor:
+            owner.extend([(exclude, allow)] * (len(row)-floor))
         for x in row:
             i = rank[x]
             masks[i][exclude & prefixes[i]] = allow
             apart[i] &= exclude
 
+    def finish(rest, depth, live):
+        while live:
+            remove, allow = owner[live.bit_length()]
+            rest &= remove
+            live &= allow
+            depth -= 1
+            if rest.bit_count() > depth*floor + live.bit_count():
+                return False
+            if depth == 1:
+                for other in masks[rest.bit_length()]:
+                    if not rest & other:
+                        return True
+                return False
+        return walk(rest, depth, 0)
+
     tagged = [None] * (n + 1)
     choices = [None] * (n + 1)
 
     def build(i):
+        ordered = sorted(masks[i])
+        ordered.sort(key=int.bit_count)
+        if i >= 24 and width >= 13:
+            choices[i] = ordered
+            return ordered
         keep = []
-        table = masks[i]
-        for mask in sorted(sorted(table), key=int.bit_count):
+        for mask in ordered:
             for better in keep:
                 if mask & better == better:
                     break
@@ -79,6 +125,7 @@ def solve(n, rows):
     packing = width > floor + 1 or width < 4
 
     def walk(left, depth, live):
+        nonlocal low, proposed
         pivot = left.bit_length()
         probe = left & apart[pivot]
         if depth == 2:
@@ -87,7 +134,11 @@ def solve(n, rows):
             spare = width if live else floor
             for exclude in choices[pivot] or build(pivot):
                 rest = left & exclude
-                if rest.bit_count() <= spare:
+                count = rest.bit_count()
+                if count < low:
+                    low = count
+                    proposed = prefix
+                if count <= spare:
                     i = rest.bit_length()
                     if not rest & apart[i]:
                         for other in masks[i]:
@@ -125,45 +176,60 @@ def solve(n, rows):
                 count = rest.bit_count()
                 if count <= cap:
                     possible = live & allow
-                    if count <= reduced + possible.bit_count() and walk(rest, depth, possible):
-                        return True
+                    bound = reduced + possible.bit_count()
+                    if count < bound:
+                        if walk(rest, depth, possible):
+                            return True
+                    elif count == bound:
+                        if finish(rest, depth, possible):
+                            return True
         return False
 
-    def opened(depth):
-        next_depth = depth - 2
-        cap = capacity[next_depth]
-        reduced = floor * next_depth
-        frontier = []
+    order = width - len(rows[-1]) >= 2 and capacity[-1] >= 9 * n
+    low = 0
+    hint = None
+    while (limit < 5 or capacity[-1] < 6 * n or n < 30
+           or (order and limit * width < n + 5)):
+        if walk(full, limit, fresh):
+            return limit
+        limit += 1
+    while True:
+        depth = limit - 2
+        low = 0 if order else n + 1
+        proposed = None
+        prefix = hint
+        if hint and walk(hint[0], depth, hint[1]):
+            return limit
+        pending = []
         for a in choices[n] or build(n):
-            pivot = a.bit_length()
+            i = a.bit_length()
             live = masks[n][a]
-            size = a.bit_count()
-            if size > capacity[depth-1] or size > reduced + floor + live.bit_count():
-                continue
-            for b in choices[pivot] or build(pivot):
+            table = masks[i]
+            for b in choices[i] or build(i):
                 rest = a & b
                 count = rest.bit_count()
-                if count <= cap:
-                    remaining = live & masks[pivot][b]
-                    extra = remaining.bit_count()
-                    if count <= reduced + extra:
-                        frontier.append((count, -extra, rest, remaining))
-        frontier.sort()
-        for _, _, left, live in frontier:
-            if walk(left, next_depth, live):
-                return True
-        return False
-
-    while True:
-        if capacity[-1] >= 9 * n and limit >= 5 and limit * width >= n + 5:
-            if opened(limit):
+                if count <= capacity[depth]:
+                    extra = live & table[b]
+                    bonus = extra.bit_count()
+                    if count <= depth * floor + bonus:
+                        if order:
+                            pending.append((count, -bonus, rest, extra))
+                        else:
+                            prefix = (rest, extra)
+                            if count < low:
+                                low, proposed = count, prefix
+                            if prefix != hint and walk(rest, depth, extra):
+                                return limit
+        for _, _, rest, extra in sorted(pending):
+            if walk(rest, depth, extra):
                 return limit
-        elif walk(full, limit, fresh):
-            return limit
+        hint = proposed
         limit += 1
 
 
 def main():
+    import gc
+    gc.disable()
     folder = os.getenv('MAKEFUN_INPUT_DIR', '/input')
     output = os.getenv('MAKEFUN_OUTPUT_DIR', '/output')
     name, = os.listdir(folder)

@@ -2,24 +2,27 @@
 from checker import DATA, read
 from collections import Counter, defaultdict
 from pathlib import Path
-import os
 import sys
 import csv
-from run_public import cases, ROOT
+from duplicates import load_solver
+from run_public import ROOT
 
 path = Path(sys.argv[1])
-folder, _ = next(cases())
-os.environ['MAKEFUN_INPUT_DIR'] = str(folder)
-os.environ['MAKEFUN_OUTPUT_DIR'] = str(ROOT / '.work')
-os._exit = lambda code: None
-scope = {}
-exec(compile(path.read_bytes(), str(path), 'exec'), scope)
-solve = scope['solve']
+solve = load_solver(path)
 
 
 def observe(frame, event, arg):
-    global trial, bits
+    global trial, bits, root
     name = frame.f_code.co_name
+    if event == 'return' and name == 'solve':
+        state = frame.f_locals
+        if arg < 2:
+            root = arg
+        elif 'capacity' in state and state['capacity']:
+            bits = state['full'].bit_length()
+            root = next(i for i, value in enumerate(state['capacity']) if value >= bits)
+        else:
+            root = min(calls, default=arg)
     if event == 'call' and name in ('walk', 'cover'):
         state = frame.f_locals
         depth = state['depth'] if name == 'walk' else state['slots']
@@ -27,9 +30,7 @@ def observe(frame, event, arg):
             parent = frame.f_back
             while parent.f_code.co_name != 'solve':
                 parent = parent.f_back
-            root = parent.f_locals
-            trial = root.get('limit', depth)
-            bits = root.get('full', state['left']).bit_length()
+            trial = parent.f_locals.get('limit', depth)
         calls[trial][depth] += 1
 
 
@@ -47,23 +48,12 @@ with output.open('w') as f:
         for i, (n, rows) in enumerate(read(DATA / name / (name + '.in'))):
             calls = defaultdict(Counter)
             bits = n
+            root = None
             sys.setprofile(observe)
             a = solve(n, rows)
             sys.setprofile(None)
-            assert a == answers[i]
+            assert a == answers[i] and root is not None
             maker = labels[i]
-            if n <= 16 or (n <= 24 and len(rows) <= 24):
-                root = min(calls, default=a)
-            else:
-                root = 0
-                total = 0
-                for width in sorted(map(len, rows), reverse=True):
-                    root += 1
-                    total += width
-                    if total >= n:
-                        break
-                if a < 0:
-                    root = a
             if not calls:
                 writer.writerow([name, i, maker, a, root, bits, a, 0, 0])
             for trial, depths in calls.items():

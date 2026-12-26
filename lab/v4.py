@@ -2,16 +2,43 @@ import os
 
 
 def solve(n, rows):
+    full = (1 << n) - 1
     rows.sort(key=len, reverse=True)
     width = len(rows[0])
     if width == n:
         return 1
+    if n <= 16 or n <= 24 and len(rows) <= 24:
+        options = [[] for _ in range(n + 1)]
+        for row in rows:
+            mask = full
+            for x in row:
+                mask ^= 1 << x
+            for x in row:
+                options[x + 1].append(mask)
+        if not all(options[1:]):
+            return -1
+        failed = {}
+
+        def cover(left, slots):
+            cap = width * (slots - 1)
+            for mask in options[left.bit_length()]:
+                rest = left & mask
+                if not rest or (rest.bit_count() <= cap and failed.get(rest, 0) < slots - 1
+                                and cover(rest, slots - 1)):
+                    return True
+            failed[left] = slots
+            return False
+
+        size = (n + width - 1) // width
+        while not cover(full, size):
+            size += 1
+        return size
+
     score = [0] * n
     capacity = [0]
     for row in rows:
-        size = len(row)
-        capacity.append(capacity[-1] + size)
-        weight = size + 2
+        weight = len(row) + 2
+        capacity.append(capacity[-1] + len(row))
         for x in row:
             score[x] += weight
     if 0 in score:
@@ -19,85 +46,74 @@ def solve(n, rows):
     limit = 2
     while capacity[limit] < n:
         limit += 1
-
     rank = [0] * n
     bits = [0] * n
     for i, x in enumerate(sorted(range(n), key=score.__getitem__, reverse=True)):
         rank[x] = i + 1
         bits[x] = 1 << i
-    full = (1 << n) - 1
     apart = [full] * (n + 1)
+
     floor = max(1, len(rows[limit - 1]) - 1)
-    if width > floor + 1 and capacity[-1] >= 6 * n:
+    if width - len(rows[-1]) >= 3 and capacity[-1] >= 9 * n:
         floor = max(1, floor - 1)
+
+    # The first 'step' points create distinct private groups for this row.
+    # Losing one point can kill at most one of them.
     hits = [0] * n
-    fresh = 0
-    owners = []
+    bit = 1
     for row in rows:
         step = len(row) - floor
         if step <= 0:
             break
-        base = fresh + 1
         if step == 1:
             for x in row:
-                hits[x] |= base
+                hits[x] |= bit
         else:
             for j, x in enumerate(row):
-                hits[x] |= base << (j % step)
-            owners.append((base << step) - base)
-        fresh = (base << step) - 1
+                hits[x] |= bit << (j % step)
+        bit <<= step
+    fresh = bit - 1
 
+    # Only points through the highest uncovered bit can still matter.
     masks = [{} for _ in range(n + 1)]
     prefixes = [(1 << i) - 1 for i in range(n + 1)]
-    multi = [{} for _ in range(n + 1)] if owners else None
-    for j, row in enumerate(rows):
+    for row in rows:
         exclude = full
         touch = 0
         for x in row:
             exclude ^= bits[x]
             touch |= hits[x]
         allow = fresh ^ touch
-        if j < len(owners):
-            own = owners[j]
-            for x in row:
-                i = rank[x]
-                mask = exclude & prefixes[i]
-                table = multi[i]
-                table[mask] = table.get(mask, 0) | own
-                masks[i][mask] = allow
-                apart[i] &= exclude
-        else:
-            for x in row:
-                i = rank[x]
-                masks[i][exclude & prefixes[i]] = allow
-                apart[i] &= exclude
+        for x in row:
+            i = rank[x]
+            masks[i][exclude & prefixes[i]] = allow
+            apart[i] &= exclude
 
+    # On wide rows near the root, sorting alone can be cheaper than
+    # checking all projected pairs. Retaining extra choices is safe.
     tagged = [None] * (n + 1)
     choices = [None] * (n + 1)
 
     def build(i):
+        ordered = sorted(masks[i])
+        ordered.sort(key=int.bit_count)
+        if i >= 24 and width >= 13:
+            choices[i] = ordered
+            return ordered
         keep = []
-        table = masks[i]
-        extra = multi and multi[i]
-        for mask in sorted(sorted(table), key=int.bit_count):
+        for mask in ordered:
             for better in keep:
                 if mask & better == better:
-                    if extra and mask in extra:
-                        extra[better] = extra.get(better, 0) | extra[mask]
                     break
             else:
                 keep.append(mask)
-        if extra:
-            allowed = fresh
-            for mask in keep:
-                table[mask] &= allowed
-                allowed &= ~extra.get(mask, 0)
         choices[i] = keep
         return keep
 
     packing = width > floor + 1 or width < 4
 
     def walk(left, depth, live):
+        nonlocal low, proposed
         pivot = left.bit_length()
         probe = left & apart[pivot]
         if depth == 2:
@@ -106,13 +122,18 @@ def solve(n, rows):
             spare = width if live else floor
             for exclude in choices[pivot] or build(pivot):
                 rest = left & exclude
-                if rest.bit_count() <= spare:
+                count = rest.bit_count()
+                if count < low:
+                    low = count
+                    proposed = prefix
+                if count <= spare:
                     i = rest.bit_length()
                     if not rest & apart[i]:
                         for other in masks[i]:
                             if not rest & other:
                                 return True
             return False
+
         depth -= 1
         if packing or depth == 2:
             probe &= apart[probe.bit_length()]
@@ -122,6 +143,7 @@ def solve(n, rows):
                 if not bound:
                     return False
                 probe &= apart[probe.bit_length()]
+
         cap = capacity[depth]
         reduced = floor * depth
         if not live:
@@ -146,12 +168,54 @@ def solve(n, rows):
                         return True
         return False
 
-    while not walk(full, limit, fresh):
+    # Low stays zero until we start recording promising two-row prefixes.
+    order = width - len(rows[-1]) >= 2 and capacity[-1] >= 9 * n
+    low = 0
+    hint = None
+    while (limit < 5 or capacity[-1] < 6 * n or n < 30
+           or (order and limit * width < n + 5)):
+
+    # Dense uneven systems sort their starts. Otherwise retry one prefix.
+        if walk(full, limit, fresh):
+            return limit
         limit += 1
-    return limit
+    while True:
+        depth = limit - 2
+        low = 0 if order else n + 1
+        proposed = None
+        prefix = hint
+        if hint and walk(hint[0], depth, hint[1]):
+            return limit
+        pending = []
+        for a in choices[n] or build(n):
+            i = a.bit_length()
+            live = masks[n][a]
+            table = masks[i]
+            for b in choices[i] or build(i):
+                rest = a & b
+                count = rest.bit_count()
+                if count <= capacity[depth]:
+                    extra = live & table[b]
+                    bonus = extra.bit_count()
+                    if count <= depth * floor + bonus:
+                        if order:
+                            pending.append((count, -bonus, rest, extra))
+                        else:
+                            prefix = (rest, extra)
+                            if count < low:
+                                low, proposed = count, prefix
+                            if prefix != hint and walk(rest, depth, extra):
+                                return limit
+        for _, _, rest, extra in sorted(pending):
+            if walk(rest, depth, extra):
+                return limit
+        hint = proposed
+        limit += 1
 
 
 def main():
+    import gc
+    gc.disable()
     folder = os.getenv('MAKEFUN_INPUT_DIR', '/input')
     output = os.getenv('MAKEFUN_OUTPUT_DIR', '/output')
     name, = os.listdir(folder)

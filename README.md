@@ -5,54 +5,53 @@
 
 ## Method
 
-Each subset is a row. The solver tries increasing row budgets. For most inputs it starts at the first budget for which the largest row sizes sum to at least the number of points. Two integers track the uncovered points and the surviving groups of points. A point in few or small rows receives a high bit. The highest uncovered bit selects the pivot.
+Each subset is a row. We try increasing budgets for the number of rows. The search pivots on the highest uncovered point, giving high positions to points that occur in fewer or shorter rows. A point of weight w occupies w adjacent bits. A population count gives the total uncovered weight.
 
-The solver projects row complements onto the prefix ending at the pivot. It removes dominated choices on demand, except when the largest row contains at least 13 points and the pivot prefix has at least 24 bits. There it keeps all distinct projections to save pairwise comparisons. It checks the last pair directly, using the raw projection dictionary for the final row.
+For uneven systems with a longest row of at least six, we raise weights when the size spread is at least five, or at least three with average incidence at most nine. All weights start at one. In two passes from rarest to most common, add one if all incident rows stay within one unit of the original maximum size. Each row also owns private groups of weight units. Covering any member kills its group. During setup we pack point bits and group marks together so one OR per point builds both masks.
 
-On systems of at least 30 points with at least six incidences per point on average, two ways of choosing the first two rows can shorten the successful search. Both need a budget of at least five.
+The first budget is the number of heaviest rows needed for their weights to sum to the total point weight. Each pivot uses row complements projected onto its prefix. The solver reduces dominated options on demand, except on wide rows with long prefixes. It checks the final pair directly.
 
-* When row sizes span at least two and incidence averages at least nine, wait until the budget times the largest size exceeds the point count by at least five. Try surviving two-row starts in order of fewest uncovered points, breaking ties by most live groups and then mask value.
-* On the other eligible systems, keep the two-row start that left the fewest points uncovered at either of two checkpoints, just after an admissible pair or after a penultimate choice. If the trial fails, try that start first at the next budget.
+When the budget is at least five and the weighted universe has at least 30 units (36 for maximum weight at most seven), we expand two choices together. We rank surviving starts by four times the remaining weight minus the number of live groups, smallest first. This is a rounded approximation of a pairwise ranking fit on 6,000 generated systems. For each start we save the lightest residual encountered with two slots left. On the next budget we try up to 16 saved states with three slots before starting a new search.
 
-For at most 16 points, or at most 24 points and 24 rows, the solver skips the projection and group tables. It starts at the point count divided by the largest row size, rounded up, and caches failed budgets by uncovered set.
+Small systems (up to 16 points, or up to 24 points and 24 rows) use a separate search with a width bound and a cache of failed budgets.
 
 ## Why it is exact
 
-An absent point makes the answer −1. Otherwise all rows together are a cover. Both starting budgets are lower bounds because the sum of the selected sizes bounds the size of their union. A full row solves the instance immediately.
+**Starting bound.** An absent point makes the answer −1. Otherwise all rows together cover the universe. A full row gives answer one. Every point has positive weight and a row covers whole blocks. The weight of a union cannot exceed the sum of the row weights. Even allowing the heaviest d rows regardless of prior choices gives an upper bound on what d rows can still cover. The small solver uses d times maximum width. A failed residual cannot succeed with an equal or smaller budget, and a previously used row cannot cover another remaining point.
 
-Every completion needs a row containing the pivot. Higher bits are already covered, so projection preserves every possible gain. Among projected rows, any superset can replace a subset at equal cost. Keeping extra candidates when the solver skips dominance simply explores more legal branches. Equal projections remove the same uncovered points. A group is live exactly when all its points are still uncovered, so equal projections also give the same live groups in a reachable state. It suffices to keep one transition per projection.
+**Projection.** Every completion uses a row containing the pivot. All bits above it are already covered. Two equal projections have identical effects on the residual and on the live groups, since any group touching a higher covered point is already dead. Replacing a projected row by a superset cannot increase the required number of choices. Keeping extra rows on large prefixes is safe. If three points cannot share rows pairwise, two choices are insufficient. The same argument rejects four incompatible points with three choices and two with one. The last-row test is exact containment.
 
-Let `b` be one less than the size of the last row used by the initial size bound. Lower it once more if the size spread is at least three and the mean incidence is at least nine. Keep it at least one throughout. Partition each row of size `s > b` into `s - b` private groups. Covering any member kills its group. If a row has lost `t` points, at most `t` groups have died. Its remaining gain is at most `b` plus its live group count. Smaller rows already fit under `b`. Each group belongs to one row, so any `d` distinct rows gain at most `d * b + total_live_groups` points. Repetitions can be omitted. When the live count reaches zero, the solver can skip further group updates.
+**Weighted group bound.** Let b be a positive floor. A row of weight s above b owns s − b distinct nonempty groups. Assign its units cyclically to groups. For two groups we put points of weight two or three in both groups and alternate the unit-weight points. In all cases losing a point of weight w kills at most w groups of that row. A row that has lost t units has at least s − b − t surviving groups, so its possible gain is at most b plus its live group count. Lighter rows already satisfy this bound. Since groups belong to one row each, d distinct rows gain at most d × b plus the total number of live groups. Repeated rows cannot improve a cover.
 
-A collection of pairwise incompatible points requires a separate row per point. Intersecting masks of points that share no row with each chosen point constructs such a collection. If it exceeds the budget, the branch fails. When checking the last pair, any residual point incompatible with the final pivot rules out a single finishing row.
+**Forced rows.** If the remaining weight equals that upper bound, omitting even one live owner would make the bound too small. Select an owner, update the residual and all groups, and check the bound again. The new bound can only be tight or insufficient. Indeed the chosen row gains at most b plus its own live groups, and at least those groups disappear. When no groups survive, each future row can gain at most b units.
 
-Ordering changes which branch runs first. To refute a budget, every surviving two-row start is searched unless its complete state was already tried at this budget. Even when replaying an old start, both rows came from a legal branch. The small solver only skips a failed residual when the new budget is no larger. A selected row can never help again, so future choices depend only on what remains. Every step covers the pivot. Finishing early in the large solver would contradict a previously excluded smaller budget. Thus the first successful budget is optimal.
+**Ordering and replay.** An unsuccessful trial with budget d reaches each saved two-slot state after selecting d − 2 legal rows. A successful three-row completion there supplies a cover of at most d + 1 rows. If these probes fail, the next full search still considers all admissible starts. The ranking never establishes feasibility or rules a branch out. Finishing before the last choice would contradict exclusion of all smaller budgets. The first successful budget is therefore optimal.
 
-## Local CPU measurements
+The [experiment notes](NOTES.md) give separate proofs and measurements for the alternatives.
 
-Local Python 3.13.18, one pinned CPU, mean net user plus system milliseconds per batch with approximate 95% intervals. Each paired comparison alternates the programs around a null process. The first four rows use 48 rounds. Mixed averages ten batches. The original reserve averages twenty more. A new set of twenty unused batches was measured for 36 rounds after the last code change. The separate v1 comparison used 36 rounds.
+## CPU measurements
+
+These are local Python 3.13.18 results in net CPU milliseconds per batch. The program and baseline alternated around a null process on one pinned CPU. All values are means with approximate 95% intervals from round averages. The v4 comparison used 110 rounds for the first four rows, then 48 rounds on the 32 never-tuned batches. The earlier baselines had their own 32-round runs. Repeated runs can differ in absolute speed on this shared host.
 
 | Workload | Baseline | Entry | Paired change |
 |---|---:|---:|---:|
-| Practice | v2 33.989 ± 0.153 | 30.394 ± 0.199 | −3.595 ± 0.240 |
-| Large | v2 40.258 ± 0.467 | 33.702 ± 0.444 | −6.557 ± 0.389 |
-| Mixed | v2 37.080 ± 0.178 | 34.845 ± 0.093 | −2.235 ± 0.116 |
-| Original reserve | v2 38.815 ± 0.103 | 36.401 ± 0.119 | −2.415 ± 0.077 |
-| Unused | v2 38.148 ± 0.118 | 35.827 ± 0.104 | −2.322 ± 0.061 |
-| Practice | v1 38.213 ± 0.309 | 29.859 ± 0.237 | −8.354 ± 0.225 |
-| Large | v1 45.669 ± 0.431 | 32.932 ± 0.394 | −12.737 ± 0.483 |
-| Mixed | v1 41.569 ± 0.286 | 34.131 ± 0.169 | −7.438 ± 0.189 |
+| Practice | v4 31.872 ± 0.586 | 25.101 ± 0.438 | −6.771 ± 0.491 |
+| Large | v4 34.946 ± 0.575 | 26.272 ± 0.532 | −8.674 ± 0.514 |
+| Mixed, 10 batches | v4 36.083 ± 0.214 | 29.192 ± 0.211 | −6.890 ± 0.169 |
+| Previous reserve, 20 batches | v4 37.792 ± 0.247 | 29.518 ± 0.265 | −8.274 ± 0.167 |
+| Never tuned, 32 batches | v4 37.487 ± 0.801 | 30.164 ± 0.690 | −7.323 ± 0.152 |
+| Mixed | v2 37.805 ± 0.349 | 28.732 ± 0.203 | −9.073 ± 0.301 |
+| Mixed | v1 43.920 ± 0.706 | 29.292 ± 0.557 | −14.629 ± 0.356 |
 
-The mean savings against v2 were 10.6% on practice, 16.3% on large, 6.0% on mixed, 6.2% on the original reserve and 6.1% on the new unused sample. Both public intervals were below the local targets. All seven generator families improved on 60-instance batches. Two shorter regrouped batches had slower point estimates with intervals spanning zero. The [experiment notes](NOTES.md) give the per-family results, timings of individual changes and correctness tests. Hidden cases and grader timing remain unknown.
+The entry used 21.2% less net CPU than v4 on practice, 24.8% less on large, 19.1% less on mixed and 19.5% less on never-tuned inputs. The 22 and 23 ms local goals were missed. Five of seven makers improved on 60-instance batches. The figure result was inconclusive and small batches were slower by 0.333 ± 0.118 ms. The results cannot predict official CPU times or placement.
 
 ## Running
 
-Run `python3.13 -P -s main.py` with one `<id>.in` file in `/input` and an existing `/output` directory. Set `MAKEFUN_INPUT_DIR` and `MAKEFUN_OUTPUT_DIR` to override those directories. The program writes `<id>.out` with one minimum per line.
+Use `python3.13 -P -s main.py` with one `<id>.in` file in `/input` and an existing `/output` folder. The entry writes `<id>.out` in order, one minimum per line. Set `MAKEFUN_INPUT_DIR` and `MAKEFUN_OUTPUT_DIR` to override either folder. The entry uses only the standard library.
 
-From the project root, use Python 3.13 for the test drivers. The independent solver supplies expected answers for generated batches. Additional checks use union DP, including small systems expanded to 30–40 points by making indistinguishable copies of points. `bench.py` provides the original short comparison. `compare.py` and `confirm.py` take explicit round counts for the measurements above.
+Run these commands from the project root. The independent checker supplies expected answers for local data. The expanded DP cases duplicate points and rows without changing the optimum. Use the notes for training, exact LP certificates and single-maker reproduction.
 
 ```sh
-python3.13 tests/run_public.py
 python3.13 tests/checker.py
 python3.13 tests/generate.py
 python3.13 tests/labels.py
@@ -61,15 +60,15 @@ python3.13 tests/exhaustive.py lab/*.py main.py
 python3.13 tests/duplicates.py lab/*.py main.py
 python3.13 tests/lifted.py lab/*.py main.py
 python3.13 tests/ban_cases.py
-python3.13 tests/check_grid.py
-python3.13 tests/compare.py lab/v2.py main.py --suite full --rounds 48
-python3.13 tests/confirm.py prepare
-python3.13 tests/confirm.py verify lab/*.py main.py
-python3.13 tests/confirm.py lab/v2.py main.py 36
-python3.13 tests/compare.py lab/v1.py main.py --rounds 36
-python3.13 tests/nodes.py lab/v2.py before4
-python3.13 tests/nodes.py main.py final4
+python3.13 tests/compare.py lab/v4.py main.py --suite full --rounds 110
+python3.13 tests/never5.py prepare
+python3.13 tests/never5.py verify lab/*.py main.py
+python3.13 tests/never5.py lab/v4.py main.py 48
+python3.13 tests/nodes.py lab/v4.py v4
+python3.13 tests/nodes.py main.py v5
 ```
+
+For the original one-minute benchmark use `python3.13 tests/bench.py lab/v4.py main.py`.
 
 The four public examples are the contest's own files, so this repository holds no copy: put the kit's `examples` folder at `tests/examples` first. The public test writes to `out/` by default. Generation places reproducible local cases and independent answers under `.work/`. The benchmark needs Linux with `taskset` and `os.wait4`. Without a repeat count it estimates a one-minute run from the warmup. Set `BENCH_CPU` to choose an allowed CPU.
 
